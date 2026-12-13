@@ -1,0 +1,13 @@
+{
+  "name": "aws-architecture-diagrams",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AWS architecture diagrams with the official icons: a skill, an icon downloader and a Lede pack.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "release:assets": "node scripts/release.mjs assets",
+    "release:next": "node scripts/release.mjs next"
+  }
+}

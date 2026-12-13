@@ -1,0 +1,28 @@
+@title andrewchemis.dev website
+@subtitle Lede with AWS icons and AWS-styled groups
+
+diagram site dir=LR title="Request path"
+site: users "Visitors" aws-users
+site: waf "AWS WAF" aws-waf "web ACL"
+site: cf "Amazon CloudFront" aws-cloudfront "flat-rate plan" focus
+site: s3 "Amazon S3" aws-s3 "static site"
+site: fn "AWS Lambda" aws-lambda "analytics collector"
+site: ddb "Amazon DynamoDB" aws-dynamodb "pageview aggregates"
+site: users -> waf -> cf
+site: cf -> s3 : OAC
+site: cf -> fn : /api/*
+site: fn -> ddb
+site: group region "us-west-2" kind=aws-region s3, fn, ddb
+site: group cloud "AWS Cloud" kind=aws-cloud waf, cf, region
+
+diagram net title="Network"
+net: alb "Elastic Load Balancing" aws-elb
+net: app "Amazon ECS" aws-ecs "web tasks"
+net: db "Amazon RDS" aws-rds
+net: alb -> app -> db
+net: group pub "Public subnet" kind=aws-public-subnet alb
+net: group asg "Auto Scaling group" kind=aws-auto-scaling-group app
+net: group priv "Private subnet" kind=aws-private-subnet asg, db
+net: group az "Availability Zone A" kind=aws-az pub, priv
+net: group vpc "VPC 10.0.0.0/16" kind=aws-vpc az
+net: group acct "Production account" kind=aws-account vpc
