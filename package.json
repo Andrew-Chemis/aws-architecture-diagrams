@@ -6,7 +6,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.mjs\"",
     "release:assets": "node scripts/release.mjs assets",
     "release:next": "node scripts/release.mjs next"
   }
