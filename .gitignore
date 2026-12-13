@@ -1,0 +1,14 @@
+node_modules/
+dist/
+# The AWS icon package is never committed: AWS gives no licence to redistribute it.
+*.zip
+Icon-package_*/
+Architecture-*-Icons_*/
+Resource-Icons_*/
+Category-Icons_*/
+aws-architecture-icons/
+# Built diagrams hold icon data; keep the sources.
+examples/*.html
+examples/*.png
+examples/*.svg
+!examples/*.src.svg
