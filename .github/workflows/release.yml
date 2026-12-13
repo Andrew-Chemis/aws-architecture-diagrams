@@ -1,0 +1,49 @@
+name: release
+
+# Tags the next version and publishes a GitHub release for every push to main that landed a commit since the last tag.
+# The version is the tag: every commit type is a patch, a `chore(minor):` commit asks for a minor, the first release is v0.1.0
+# (scripts/release.mjs). Nothing is committed back, so the default token is enough and no ruleset bypass is needed.
+#
+# Each release carries aws.pack.json (for `lede build --pack`) and aws-architecture-diagram-skill.zip (the skill folder as
+# Claude.ai uploads it). Neither holds an icon.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: node --test test/
+      - name: Pick the version
+        id: version
+        run: echo "next=$(node scripts/release.mjs next)" >> "$GITHUB_OUTPUT"
+      - name: Build the release files
+        if: steps.version.outputs.next != ''
+        run: node scripts/release.mjs assets
+      - name: Tag and publish
+        if: steps.version.outputs.next != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: >
+          gh release create "$NEXT" dist/aws.pack.json dist/aws-architecture-diagram-skill.zip
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NEXT" --generate-notes

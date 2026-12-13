@@ -1,0 +1,27 @@
+@title andrewchemis.dev website
+@subtitle Request and deploy paths, drawn by Lede with local AWS icons
+
+kpi Page weight | ~10 KB | no executable JS | good
+kpi Region | us-west-2 | CloudFront is global | neutral
+
+diagram site dir=LR title="Request path"
+site: users "Visitors" aws-users
+site: waf "AWS WAF" aws-waf "web ACL"
+site: cf "Amazon CloudFront" aws-cloudfront "flat-rate plan" focus
+site: s3 "Amazon S3" aws-s3 "static site"
+site: fn "AWS Lambda" aws-lambda "analytics collector"
+site: ddb "Amazon DynamoDB" aws-dynamodb "pageview aggregates"
+site: users -> waf -> cf
+site: cf -> s3 : OAC
+site: cf -> fn : /api/*
+site: fn -> ddb
+site: group region "us-west-2" s3, fn, ddb
+site: group cloud "AWS Cloud" waf, cf, region
+
+diagram deploy dir=LR title="Deploy path"
+deploy: gh "GitHub Actions" aws-git-repository "deploy-website.yml"
+deploy: role "AWS IAM" aws-iam "deploy role (OIDC)"
+deploy: cfn "AWS CloudFormation" aws-cfn "deploys the stacks"
+deploy: bogus "Unknown" aws-lamda
+deploy: gh --> role --> cfn
+deploy: cfn --> bogus

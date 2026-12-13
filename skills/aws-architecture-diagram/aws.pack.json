@@ -1,0 +1,38 @@
+{
+  "lede-pack": 1,
+  "name": "aws",
+  "prefix": "aws-",
+  "icons": [
+    { "prefix": "Arch_", "suffix": "_48", "strip": ["Amazon-", "AWS-"] },
+    { "prefix": "Res_", "suffix": "_48_Light" }
+  ],
+  "aliases": {
+    "s3": "simple-storage-service",
+    "iam": "identity-and-access-management",
+    "sqs": "simple-queue-service",
+    "sns": "simple-notification-service",
+    "ses": "simple-email-service",
+    "kms": "key-management-service",
+    "acm": "certificate-manager",
+    "cfn": "cloudformation",
+    "ssm": "systems-manager",
+    "ecs": "elastic-container-service",
+    "eks": "elastic-kubernetes-service",
+    "ecr": "elastic-container-registry",
+    "elb": "elastic-load-balancing",
+    "apigw": "api-gateway",
+    "r53": "route-53"
+  },
+  "groups": {
+    "aws-cloud": { "stroke": "fg", "dash": "none", "icon": "AWS-Cloud-logo_32" },
+    "aws-account": { "stroke": "#E7157B", "dash": "none", "icon": "AWS-Account_32" },
+    "aws-region": { "stroke": "#00A4A6", "dash": "3 3", "icon": "Region_32" },
+    "aws-az": { "stroke": "#00A4A6", "dash": "6 4" },
+    "aws-vpc": { "stroke": "#8C4FFF", "dash": "none", "icon": "Virtual-private-cloud-VPC_32" },
+    "aws-public-subnet": { "stroke": "#7AA116", "dash": "none", "icon": "Public-subnet_32" },
+    "aws-private-subnet": { "stroke": "#00A4A6", "dash": "none", "icon": "Private-subnet_32" },
+    "aws-security-group": { "stroke": "#DD344C", "dash": "none" },
+    "aws-auto-scaling-group": { "stroke": "#ED7100", "dash": "6 4", "icon": "Auto-Scaling-group_32" },
+    "aws-data-center": { "stroke": "#7D8998", "dash": "none", "icon": "Corporate-data-center_32" }
+  }
+}
