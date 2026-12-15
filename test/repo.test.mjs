@@ -11,7 +11,7 @@ const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--excl
 
 test('no tracked file is an icon, an archive or a built diagram', () => {
   for (const file of tracked) {
-    assert.ok(!/\.(zip|png|jpe?g|gif|webp|html)$/i.test(file), file);
+    assert.ok(!/\.(zip|png|jpe?g|gif|webp|html|drawio)$/i.test(file), file);
     assert.ok(!/(^|\/)(Arch|Res)_[^/]*\.svg$/.test(file), file);
     if (file.endsWith('.svg')) assert.ok(file.endsWith('.src.svg'), `${file}: only diagram sources, which hold no icon data`);
   }
@@ -20,7 +20,8 @@ test('no tracked file is an icon, an archive or a built diagram', () => {
 test('no tracked file holds embedded image data', () => {
   for (const file of tracked) {
     if (file.startsWith('test/')) continue;
-    assert.ok(!fs.readFileSync(new URL(file, root), 'utf8').includes('data:image/svg+xml;base64,PHN2'), file);
+    const text = fs.readFileSync(new URL(file, root), 'utf8');
+    assert.ok(!text.includes('data:image/svg+xml;base64,PHN2') && !text.includes('data:image/svg+xml,PHN2'), file);
   }
 });
 

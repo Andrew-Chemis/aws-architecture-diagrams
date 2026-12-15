@@ -5,7 +5,7 @@ AWS architecture diagrams with the official AWS Architecture Icons. Three things
 | Path | What it is |
 | --- | --- |
 | `skills/aws-architecture-diagram/SKILL.md` | The skill: how to turn a description, a CDK app or a CloudFormation template into a readable diagram, drawn as a hand-placed SVG. |
-| `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, embeds them in an SVG and renders a PNG. |
+| `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, embeds them in an SVG, renders a PNG and converts a diagram to an editable draw.io file. |
 | `skills/aws-architecture-diagram/aws.pack.json` | The Lede pack: teaches [Lede](https://github.com/lede-lang/lede) the `aws-` node kinds and the ten AWS group kinds. |
 
 This repository holds no icon. AWS allows the icons in architecture diagrams and gives no licence to redistribute

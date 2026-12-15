@@ -59,10 +59,16 @@ diagram with no AWS services in it, use a general diagram skill instead.
 8. **Deliver** `diagram.svg` (and the PNG if a raster is wanted). Keep `diagram.src.svg`
    beside it when the diagram lives in a repo, so later edits stay small; the source
    holds no icon data. Say which icon release was used and list anything left out.
+9. **draw.io, when asked** (or when the person will keep editing the diagram by hand):
+   `node aws-icons.mjs drawio diagram.src.svg diagram.drawio`. It converts the source
+   SVG, so run it after `embed` passes. The file opens in draw.io and diagrams.net with
+   the same layout: each icon is an image shape holding the untouched official icon, each
+   name and sublabel moves with its icon, and each edge is a connector bound to the icons
+   at both ends. Like the SVG, it holds icon data, so it never goes in a repository.
 
 The helper is `scripts/aws-icons.mjs` beside this file. If it is not there, write the
 block under "Helper script" to a temporary file and run that. It needs Node 20+ and
-`unzip`; `png` needs Playwright. The first `fetch` needs `aws.amazon.com` and
+`unzip`; `png` needs Playwright; `drawio` needs nothing else. The first `fetch` needs `aws.amazon.com` and
 `d1.awsstatic.com`; if they are blocked, say so and ask for them to be allowed, or use
 `AWS_ICONS_DIR` or `AWS_ICONS_ZIP`.
 
@@ -343,7 +349,7 @@ Look at the rendered PNG, not the source, and check each line:
 ```js
 #!/usr/bin/env node
 // aws-icons.mjs: fetch, search and embed the official AWS Architecture Icons.
-// Usage: fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png>
+// Usage: fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png> | drawio <in.src.svg> <out.drawio>
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -449,10 +455,116 @@ async function png(input, output) {
   console.log(output);
 }
 
+// The source SVG as a draw.io file: icons become image shapes holding the same untouched icon, each node's name and
+// sublabel ride on its icon, edges are connectors bound to the icons at both ends, and everything else keeps its place.
+function drawio(input, output) {
+  const { dir, index } = load();
+  const src = fs.readFileSync(input, 'utf8');
+  const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const unesc = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const classes = {};
+  for (const [, sel, body] of (src.match(/<style>([\s\S]*?)<\/style>/)?.[1] || '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const decl = Object.fromEntries(body.split(';').map((d) => d.split(':').map((x) => x.trim())).filter((d) => d[1]));
+    for (const c of sel.split(',')) Object.assign((classes[c.trim().replace(/^\./, '')] ??= {}), decl);
+  }
+  // Inline attributes win over classes, as in SVG.
+  const look = (a) => {
+    const css = Object.assign({}, ...(a.class || '').split(/\s+/).map((c) => classes[c] || {}));
+    for (const k of ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'font-size', 'font-weight', 'text-anchor', 'marker-end', 'marker-start'])
+      if (a[k] !== undefined) css[k] = a[k];
+    return css;
+  };
+  const [, , W, H] = (attrs(src.match(/<svg\b[^>]*>/)[0]).viewBox || '0 0 960 640').split(/\s+/).map(Number);
+  const items = [];
+  const re = /<(aws-icon|rect|circle|text|path|line)\b([^>]*?)(\/>|>([\s\S]*?)<\/\1>)/g;
+  const body = src.replace(/<defs>[\s\S]*?<\/defs>/, '');
+  for (const m of body.matchAll(re)) items.push({ tag: m[1], a: attrs(m[2]), text: m[4] === undefined ? '' : unesc(m[4]).trim() });
+
+  const icons = items.filter((i) => i.tag === 'aws-icon').map((i) => Object.assign(i, { x: +i.a.x, y: +i.a.y, s: +i.a.size }));
+  const problems = icons.filter((i) => !index[i.a.name]).map((i) => `unknown icon "${i.a.name}"`);
+  if (problems.length) die(`drawio failed:\n- ${problems.join('\n- ')}`);
+  // A centred text whose baseline is within 40px under an icon, on its axis, is that node's label.
+  for (const t of items.filter((i) => i.tag === 'text')) {
+    const tx = +t.a.x, ty = +t.a.y;
+    const owner = icons.find((i) => look(t.a)['text-anchor'] === 'middle' && Math.abs(i.x + i.s / 2 - tx) <= 2 && ty > i.y + i.s && ty <= i.y + i.s + 40);
+    if (owner) { (owner.labels ??= []).push(t); t.owned = true; }
+  }
+  const hit = (x, y) => icons.find((i) => x >= i.x - 12 && x <= i.x + i.s + 12 && y >= i.y - 12 && y <= i.y + i.s + 12);
+  const ids = new Map(icons.map((i, n) => [i, `icon-${n + 1}`]));
+  const font = 'fontFamily=Helvetica;';
+  const cells = [];
+  const num = (v, d) => (v === undefined || v === 'none' ? d : parseFloat(v));
+  const dash = (c) => (c['stroke-dasharray'] && c['stroke-dasharray'] !== 'none' ? `dashed=1;dashPattern=${c['stroke-dasharray'].replace(/,/g, ' ')};` : '');
+  const geo = (x, y, w, h) => `<mxGeometry x="${x}" y="${y}" width="${w}" height="${h}" as="geometry"/>`;
+  let n = 0;
+  for (const it of items) {
+    const c = look(it.a);
+    if (it.tag === 'aws-icon') {
+      const data = fs.readFileSync(path.join(dir, index[it.a.name])).toString('base64');
+      const label = (it.labels || []).map((t) => {
+        const l = look(t.a);
+        return `<div style="font-size:${num(l['font-size'], 12)}px;font-weight:${l['font-weight'] || 400};color:${l.fill || '#232F3E'}">${esc(t.text)}</div>`;
+      }).join('');
+      cells.push(`<mxCell id="${ids.get(it)}" value="${esc(label)}" style="shape=image;image=data:image/svg+xml,${data};aspect=fixed;imageAspect=1;html=1;verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;spacingTop=2;whiteSpace=nowrap;${font}" vertex="1" parent="1">${geo(it.x, it.y, it.s, it.s)}</mxCell>`);
+    } else if (it.tag === 'rect') {
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((k) => num(it.a[k], 0));
+      const stroke = c.stroke && c.stroke !== 'none' ? c.stroke : null;
+      if (!stroke && ((w >= W && h >= H) || /^#?f{3,6}$/i.test(c.fill || ''))) continue; // the paper and the masks under edge labels
+      cells.push(`<mxCell id="shape-${++n}" value="" style="rounded=0;fillColor=${c.fill && c.fill !== 'none' ? c.fill : 'none'};strokeColor=${stroke || 'none'};strokeWidth=${num(c['stroke-width'], 1)};${dash(c)}html=1;" vertex="1" parent="1">${geo(x, y, w, h)}</mxCell>`);
+    } else if (it.tag === 'circle') {
+      const [cx, cy, r] = ['cx', 'cy', 'r'].map((k) => num(it.a[k], 0));
+      cells.push(`<mxCell id="shape-${++n}" value="" style="ellipse;fillColor=${c.fill || '#000000'};strokeColor=${c.stroke || 'none'};html=1;" vertex="1" parent="1">${geo(cx - r, cy - r, 2 * r, 2 * r)}</mxCell>`);
+    } else if (it.tag === 'text' && !it.owned) {
+      const size = num(c['font-size'], 12), anchor = c['text-anchor'] || 'start';
+      const w = Math.ceil(it.text.length * size * 0.62) + 4, h = Math.ceil(size * 1.4);
+      const x = +it.a.x - (anchor === 'middle' ? w / 2 : anchor === 'end' ? w : 0), y = +it.a.y - size * 1.05;
+      const align = { start: 'left', middle: 'center', end: 'right' }[anchor];
+      cells.push(`<mxCell id="text-${++n}" value="${esc(it.text)}" style="text;html=1;align=${align};verticalAlign=middle;spacing=0;whiteSpace=nowrap;fontSize=${size};fontStyle=${num(c['font-weight'], 400) >= 600 ? 1 : 0};fontColor=${c.fill || '#232F3E'};${font}" vertex="1" parent="1">${geo(Math.round(x), Math.round(y), w, h)}</mxCell>`);
+    } else if (it.tag === 'path' || it.tag === 'line') {
+      // The corners of an orthogonal path: each Q's control point is the corner it rounds.
+      const pts = [];
+      if (it.tag === 'line') pts.push([+it.a.x1, +it.a.y1], [+it.a.x2, +it.a.y2]);
+      else {
+        let x = 0, y = 0;
+        for (const [, op, args] of (it.a.d || '').matchAll(/([MLHVQmlhvq])([^MLHVQmlhvq]*)/g)) {
+          const v = args.trim().split(/[\s,]+/).filter(Boolean).map(Number), rel = op === op.toLowerCase();
+          const o = op.toUpperCase();
+          if (o === 'M' || o === 'L') { x = rel ? x + v[0] : v[0]; y = rel ? y + v[1] : v[1]; pts.push([x, y]); }
+          else if (o === 'H') { x = rel ? x + v[0] : v[0]; pts.push([x, y]); }
+          else if (o === 'V') { y = rel ? y + v[0] : v[0]; pts.push([x, y]); }
+          else if (o === 'Q') { pts.push([rel ? x + v[0] : v[0], rel ? y + v[1] : v[1]]); x = rel ? x + v[2] : v[2]; y = rel ? y + v[3] : v[3]; }
+        }
+      }
+      if (pts.length < 2) continue;
+      const [first, last] = [pts[0], pts.at(-1)];
+      // Keep only the points where the line turns.
+      const corners = pts.slice(1, -1).filter(([px, py], k) => {
+        const [[ax, ay], [bx, by]] = [pts[k], pts[k + 2]];
+        return (px - ax) * (by - py) !== (py - ay) * (bx - px);
+      });
+      const from = hit(...first), to = hit(...last);
+      const end = (i, [px, py], side) => i ? `${side}X=${Math.min(1, Math.max(0, (px - i.x) / i.s)).toFixed(3)};${side}Y=${Math.min(1, Math.max(0, (py - i.y) / i.s)).toFixed(3)};${side}Perimeter=0;` : '';
+      const arrow = (m) => (m && m !== 'none' ? 'open' : 'none');
+      const style = `edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=16;html=1;endArrow=${arrow(c['marker-end'])};startArrow=${arrow(c['marker-start'])};endSize=6;startSize=6;strokeColor=${c.stroke || '#232F3E'};strokeWidth=${num(c['stroke-width'], 1)};${dash(c)}${end(from, first, 'exit')}${end(to, last, 'entry')}`;
+      const pointsXml = corners.map(([px, py]) => `<mxPoint x="${px}" y="${py}"/>`).join('');
+      cells.push(`<mxCell id="edge-${++n}" value="" style="${style}" edge="1" parent="1"${from ? ` source="${ids.get(from)}"` : ''}${to ? ` target="${ids.get(to)}"` : ''}><mxGeometry relative="1" as="geometry">` +
+        `${from ? '' : `<mxPoint x="${first[0]}" y="${first[1]}" as="sourcePoint"/>`}${to ? '' : `<mxPoint x="${last[0]}" y="${last[1]}" as="targetPoint"/>`}` +
+        `${pointsXml ? `<Array as="points">${pointsXml}</Array>` : ''}</mxGeometry></mxCell>`);
+    }
+  }
+  const title = esc(unesc(src.match(/<title>([\s\S]*?)<\/title>/)?.[1] || 'Diagram'));
+  const xml = `<mxfile host="aws-icons.mjs">\n  <diagram name="${title}" id="diagram-1">\n    <mxGraphModel dx="${W}" dy="${H}" grid="0" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${W}" pageHeight="${H}" math="0" shadow="0">\n      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n` +
+    cells.map((c) => `        ${c}\n`).join('') + '      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n';
+  fs.writeFileSync(output, xml);
+  console.log(`${output}: ${icons.length} icons, ${cells.filter((c) => c.includes('edge="1"')).length} connectors, ${(xml.length / 1024).toFixed(1)} KB`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === 'fetch') console.log(await fetchIcons(args.includes('--update')));
 else if (cmd === 'find') console.log(search(load().index, args).join('\n') || 'no match');
 else if (cmd === 'embed' && args.length === 2) embed(...args);
 else if (cmd === 'png' && args.length === 2) await png(...args);
-else die('usage: aws-icons.mjs fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png>');
+else if (cmd === 'drawio' && args.length === 2) drawio(...args);
+else die('usage: aws-icons.mjs fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png> | drawio <in.src.svg> <out.drawio>');
 ```
