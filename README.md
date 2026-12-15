@@ -53,3 +53,9 @@ npm test          # node --test: the pack's shape, the skill's embedded copies, 
 No dependencies. Commits are Conventional Commits. Every push to `main` that changes something releases the next
 patch version (`.github/workflows/release.yml`); a `chore(minor):` commit asks for a minor. Versions are tags only:
 nothing is committed back.
+
+## Licence
+
+The skill, the helper, the pack and the examples are under the [Apache License 2.0](LICENSE), the same licence as
+Lede. The AWS Architecture Icons are not part of this repository and are not covered by it: they stay under AWS's
+own terms, which is why each machine downloads them from AWS.
