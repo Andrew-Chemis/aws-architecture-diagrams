@@ -71,7 +71,7 @@
 
   <aws-icon name="Res_Git-Repository_48_Light" x="56" y="448" size="48"/>
   <text class="name" x="80" y="516">GitHub Actions</text>
-  <text class="sub" x="80" y="530">deploy-website.yml</text>
+  <text class="sub" x="80" y="530">deploy workflow</text>
 
   <aws-icon name="Arch_AWS-Identity-and-Access-Management_48" x="232" y="448" size="48"/>
   <text class="name" x="256" y="516">AWS IAM</text>
