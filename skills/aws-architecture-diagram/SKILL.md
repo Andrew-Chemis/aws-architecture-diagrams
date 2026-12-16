@@ -265,6 +265,8 @@ Lede (`.lede`, compiled by `lede build`) draws flow diagrams itself and knows no
 AWS. This skill's pack file, `aws.pack.json` beside this file, teaches it the AWS names:
 which icon a kind such as `aws-lambda` means and how each AWS boundary is drawn.
 
+- **Lede is optional.** Everything above works without it. Use this section only when
+  `lede` is installed and the person wants a Lede page; otherwise draw the SVG.
 - **Choosing:** use Lede lines when the diagram sits on a Lede page and automatic layout
   is good enough. Draw the SVG by hand with this skill when it goes in a README, a deck
   or a doc, or when the layout must be exact.
