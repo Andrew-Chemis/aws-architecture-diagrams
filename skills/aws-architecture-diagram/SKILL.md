@@ -67,7 +67,7 @@ diagram with no AWS services in it, use a general diagram skill instead.
    at both ends. Like the SVG, it holds icon data, so it never goes in a repository.
 
 The helper is `scripts/aws-icons.mjs` beside this file; the skill ships as its whole
-folder, so it is there. It needs Node 20+ and `unzip`; `png` needs Playwright; `drawio`
+folder, so it is there. It needs Node 22+ and `unzip`; `png` needs Playwright; `drawio`
 needs nothing else. The first `fetch` needs `aws.amazon.com` and
 `d1.awsstatic.com`; if they are blocked, say so and ask for them to be allowed, or use
 `AWS_ICONS_DIR` or `AWS_ICONS_ZIP`.

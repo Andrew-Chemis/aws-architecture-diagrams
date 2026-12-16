@@ -1,5 +1,16 @@
 {
   "name": "aws-architecture-diagrams",
   "description": "Draw AWS architecture diagrams with the official AWS Architecture Icons, as a hand-placed SVG or as a Lede page.",
-  "author": { "name": "Andrew-Chemis" }
+  "author": {
+    "name": "Andrew-Chemis"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/Andrew-Chemis/aws-architecture-diagrams",
+  "keywords": [
+    "aws",
+    "architecture",
+    "diagram",
+    "svg",
+    "lede"
+  ]
 }

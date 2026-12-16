@@ -19,9 +19,7 @@ site: group region "us-west-2" s3, fn, ddb
 site: group cloud "AWS Cloud" waf, cf, region
 
 diagram deploy dir=LR title="Deploy path"
-deploy: gh "GitHub Actions" aws-git-repository "deploy-website.yml"
+deploy: gh "GitHub Actions" aws-git-repository "deploy workflow"
 deploy: role "AWS IAM" aws-iam "deploy role (OIDC)"
 deploy: cfn "AWS CloudFormation" aws-cfn "deploys the stacks"
-deploy: bogus "Unknown" aws-lamda
 deploy: gh --> role --> cfn
-deploy: cfn --> bogus
