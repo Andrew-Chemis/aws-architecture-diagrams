@@ -11,4 +11,5 @@ aws-architecture-icons/
 examples/*.html
 examples/*.png
 examples/*.svg
+*.drawio
 !examples/*.src.svg
