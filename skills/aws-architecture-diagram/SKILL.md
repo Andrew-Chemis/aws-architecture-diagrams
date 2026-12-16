@@ -132,6 +132,17 @@ rounded elbows:
 <path class="edge" d="M424 216 H464 Q472 216 472 224 V336 Q472 344 480 344 H572"/>
 ```
 
+The legend sits in the bottom strip, one entry per line style used: a 32px sample drawn
+with the edge's own classes, then its words 8px to the right. With numbered callouts, the
+steps follow on the same strip or under the diagram.
+
+```svg
+<path class="edge" d="M40 612 H72"/>
+<text class="legend" x="80" y="616">request path</text>
+<path class="edge async" d="M168 612 H200"/>
+<text class="legend" x="208" y="616">deploy path</text>
+```
+
 ## Layout rules
 
 **Canvas and grid**
@@ -276,9 +287,12 @@ which icon a kind such as `aws-lambda` means and how each AWS boundary is drawn.
   `lede build page.lede --pack aws.pack.json --icons "$(node aws-icons.mjs fetch)"`.
   Run `lede check` with the same two options and fix every `diagram-icon` warning.
   The density budget, naming, edge-label and collapse rules above still apply; Lede does
-  the layout and draws no legend, so the prose says what solid and dashed mean. Look at
-  it with `node aws-icons.mjs png page.html page.png`. The grid, `<desc>`, `embed` and
-  legend lines of the review checklist are for the hand-drawn SVG only.
+  the layout. For the legend, end the diagram with
+  `NAME: legend solid="request path" dashed="deploy path"` (the request's words); if
+  `lede check` warns `diagram-option` on it, that Lede is too old, so drop the line and
+  say in the prose what solid and dashed mean. Look at
+  it with `node aws-icons.mjs png page.html page.png`. The grid, `<desc>` and `embed`
+  lines of the review checklist are for the hand-drawn SVG only.
 - **Otherwise:** draw the SVG with this skill and place it with an `image` line. The Lede
   CLI inlines a local file as a data URI, so the page stays one file:
   `image diagram.svg "Alt text that tells the flow" caption="…"`.
