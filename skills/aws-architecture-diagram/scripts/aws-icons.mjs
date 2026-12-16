@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // aws-icons.mjs: fetch, search and embed the official AWS Architecture Icons.
-// Usage: fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png> | drawio <in.src.svg> <out.drawio>
+// Usage: fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg|page.html> <out.png> | drawio <in.src.svg> <out.drawio>
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -62,6 +62,55 @@ function load() {
   return { dir, index };
 }
 
+// The points of an orthogonal path, M/L/H/V/Q absolute or relative: each Q's control point is the corner it rounds.
+function pathPoints(d) {
+  const pts = [];
+  let x = 0, y = 0;
+  for (const [, op, args] of (d || '').matchAll(/([MLHVQmlhvq])([^MLHVQmlhvq]*)/g)) {
+    const v = args.trim().split(/[\s,]+/).filter(Boolean).map(Number), rel = op === op.toLowerCase();
+    const o = op.toUpperCase();
+    if (o === 'M' || o === 'L') { x = rel ? x + v[0] : v[0]; y = rel ? y + v[1] : v[1]; pts.push([x, y]); }
+    else if (o === 'H') { x = rel ? x + v[0] : v[0]; pts.push([x, y]); }
+    else if (o === 'V') { y = rel ? y + v[0] : v[0]; pts.push([x, y]); }
+    else if (o === 'Q') { pts.push([rel ? x + v[0] : v[0], rel ? y + v[1] : v[1]]); x = rel ? x + v[2] : v[2]; y = rel ? y + v[3] : v[3]; }
+  }
+  return pts;
+}
+
+// Edges that pass through an icon they don't start or end at, or through a node's name or sublabel.
+// Text width is estimated (0.6em a character), so a near miss within 2px is let through.
+function crossings(src) {
+  const attr = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
+  const boxes = [];
+  for (const [tag] of src.matchAll(/<aws-icon\b[^>]*\/>/g)) {
+    const [x, y, s] = ['x', 'y', 'size'].map((a) => Number(attr(tag, a)));
+    boxes.push({ what: attr(tag, 'name'), icon: true, x0: x, y0: y, x1: x + s, y1: y + s });
+  }
+  for (const [, tag, text] of src.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)) {
+    const cls = attr(tag, 'class') || '';
+    if (!/\b(name|sub)\b/.test(cls)) continue;
+    const size = /\bname\b/.test(cls) ? 12 : 10, w = text.trim().length * size * 0.6, x = Number(attr(tag, 'x')), y = Number(attr(tag, 'y'));
+    boxes.push({ what: `"${text.trim()}"`, x0: x - w / 2 + 2, y0: y - size * 0.8 + 2, x1: x + w / 2 - 2, y1: y + size * 0.2 - 2 });
+  }
+  const problems = [];
+  for (const [tag] of src.matchAll(/<path\b[^>]*\bclass="[^"]*\bedge\b[^"]*"[^>]*\/>/g)) {
+    const pts = pathPoints(attr(tag, 'd'));
+    if (pts.length < 2) continue;
+    const near = (b, [px, py]) => b.icon && px >= b.x0 - 12 && px <= b.x1 + 12 && py >= b.y0 - 12 && py <= b.y1 + 12;
+    for (const b of boxes) {
+      for (const [px, py] of [pts[0], pts.at(-1)])
+        if (b.icon && px > b.x0 && px < b.x1 && py > b.y0 && py < b.y1) problems.push(`edge "${attr(tag, 'd')}" ends inside ${b.what}; stop 4px short of it`);
+      if (near(b, pts[0]) || near(b, pts.at(-1))) continue;
+      const hit = pts.slice(1).some(([bx, by], k) => {
+        const [ax, ay] = pts[k];
+        return Math.max(ax, bx) > b.x0 && Math.min(ax, bx) < b.x1 && Math.max(ay, by) > b.y0 && Math.min(ay, by) < b.y1;
+      });
+      if (hit) problems.push(`edge "${attr(tag, 'd')}" passes through ${b.what}`);
+    }
+  }
+  return problems;
+}
+
 const search = (index, terms) =>
   Object.keys(index).filter((k) => terms.every((t) => k.toLowerCase().includes(t.toLowerCase()))).sort();
 
@@ -89,6 +138,7 @@ function embed(input, output) {
     problems.push('root <svg> needs role="img", a <title> and a <desc>');
   if (/<image[^>]*transform=/.test(svg)) problems.push('icons must not carry a transform (no rotate, flip or skew)');
   if (/filter=|<filter|drop-shadow/.test(svg)) problems.push('no shadows or filters');
+  problems.push(...crossings(fs.readFileSync(input, 'utf8')));
   if (problems.length) die(`embed failed:\n- ${problems.join('\n- ')}`);
   fs.writeFileSync(output, svg);
   console.log(`${output}: ${count} icons embedded, ${(svg.length / 1024).toFixed(1)} KB`);
@@ -100,8 +150,14 @@ async function png(input, output) {
   catch { die('playwright is not installed; open the SVG in a browser instead'); }
   const browser = await chromium.launch();
   const page = await browser.newPage({ deviceScaleFactor: 2 });
-  await page.setContent(`<body style="margin:0">${fs.readFileSync(input, 'utf8')}</body>`);
-  await page.locator('svg').first().screenshot({ path: output });
+  if (input.endsWith('.html')) { // a built page, such as a Lede page: the whole page
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto(`file://${path.resolve(input)}`);
+    await page.screenshot({ path: output, fullPage: true });
+  } else {
+    await page.setContent(`<body style="margin:0">${fs.readFileSync(input, 'utf8')}</body>`);
+    await page.locator('svg').first().screenshot({ path: output });
+  }
   await browser.close();
   console.log(output);
 }
@@ -173,20 +229,7 @@ function drawio(input, output) {
       const align = { start: 'left', middle: 'center', end: 'right' }[anchor];
       cells.push(`<mxCell id="text-${++n}" value="${esc(it.text)}" style="text;html=1;align=${align};verticalAlign=middle;spacing=0;whiteSpace=nowrap;fontSize=${size};fontStyle=${num(c['font-weight'], 400) >= 600 ? 1 : 0};fontColor=${c.fill || '#232F3E'};${font}" vertex="1" parent="1">${geo(Math.round(x), Math.round(y), w, h)}</mxCell>`);
     } else if (it.tag === 'path' || it.tag === 'line') {
-      // The corners of an orthogonal path: each Q's control point is the corner it rounds.
-      const pts = [];
-      if (it.tag === 'line') pts.push([+it.a.x1, +it.a.y1], [+it.a.x2, +it.a.y2]);
-      else {
-        let x = 0, y = 0;
-        for (const [, op, args] of (it.a.d || '').matchAll(/([MLHVQmlhvq])([^MLHVQmlhvq]*)/g)) {
-          const v = args.trim().split(/[\s,]+/).filter(Boolean).map(Number), rel = op === op.toLowerCase();
-          const o = op.toUpperCase();
-          if (o === 'M' || o === 'L') { x = rel ? x + v[0] : v[0]; y = rel ? y + v[1] : v[1]; pts.push([x, y]); }
-          else if (o === 'H') { x = rel ? x + v[0] : v[0]; pts.push([x, y]); }
-          else if (o === 'V') { y = rel ? y + v[0] : v[0]; pts.push([x, y]); }
-          else if (o === 'Q') { pts.push([rel ? x + v[0] : v[0], rel ? y + v[1] : v[1]]); x = rel ? x + v[2] : v[2]; y = rel ? y + v[3] : v[3]; }
-        }
-      }
+      const pts = it.tag === 'line' ? [[+it.a.x1, +it.a.y1], [+it.a.x2, +it.a.y2]] : pathPoints(it.a.d);
       if (pts.length < 2) continue;
       const [first, last] = [pts[0], pts.at(-1)];
       // Keep only the points where the line turns.
@@ -208,7 +251,8 @@ function drawio(input, output) {
   const xml = `<mxfile host="aws-icons.mjs">\n  <diagram name="${title}" id="diagram-1">\n    <mxGraphModel dx="${W}" dy="${H}" grid="0" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${W}" pageHeight="${H}" math="0" shadow="0">\n      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n` +
     cells.map((c) => `        ${c}\n`).join('') + '      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n';
   fs.writeFileSync(output, xml);
-  console.log(`${output}: ${icons.length} icons, ${cells.filter((c) => c.includes('edge="1"')).length} connectors, ${(xml.length / 1024).toFixed(1)} KB`);
+  const bound = cells.filter((c) => / source="icon-\d+" target="icon-\d+"/.test(c)).length;
+  console.log(`${output}: ${icons.length} icons, ${bound} connectors between icons, ${(xml.length / 1024).toFixed(1)} KB`);
 }
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -217,4 +261,4 @@ else if (cmd === 'find') console.log(search(load().index, args).join('\n') || 'n
 else if (cmd === 'embed' && args.length === 2) embed(...args);
 else if (cmd === 'png' && args.length === 2) await png(...args);
 else if (cmd === 'drawio' && args.length === 2) drawio(...args);
-else die('usage: aws-icons.mjs fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png> | drawio <in.src.svg> <out.drawio>');
+else die('usage: aws-icons.mjs fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg|page.html> <out.png> | drawio <in.src.svg> <out.drawio>');

@@ -1,4 +1,4 @@
-// The draw.io export, run against stand-in icons drawn here: the real set never enters the repository.
+// The helper's embed lint and draw.io export, run against stand-in icons drawn here: the real set never enters the repository.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -43,7 +43,8 @@ const source = `<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 
 </svg>`;
 const src = path.join(tmp, 'diagram.src.svg');
 fs.writeFileSync(src, source);
-const run = (input, output) => spawnSync('node', [helper, 'drawio', input, output], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+const helperRun = (cmd, input, output) => spawnSync('node', [helper, cmd, input, output], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+const run = (input, output) => helperRun('drawio', input, output);
 
 const out = path.join(tmp, 'diagram.drawio');
 const result = run(src, out);
@@ -95,6 +96,31 @@ test('an unknown icon fails and names it', () => {
   const r = run(bad, path.join(tmp, 'bad.drawio'));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unknown icon "Arch_AWS-Lamda_48"/);
+});
+
+test('embed passes a clean diagram', () => {
+  const r = helperRun('embed', src, path.join(tmp, 'diagram.svg'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /3 icons embedded/);
+  assert.ok(!r.stderr);
+});
+
+test('embed fails an edge through an icon it does not end at, or through a node label', () => {
+  const bad = path.join(tmp, 'cross.src.svg');
+  // A path from the left edge of the canvas straight through Lambda's icon to DynamoDB's row, and one through its name.
+  fs.writeFileSync(bad, source.replace('<path class="edge async"', '<path class="edge" d="M500 344 H572"/>\n  <path class="edge" d="M560 384 H700"/>\n  <path class="edge async"'));
+  const r = helperRun('embed', bad, path.join(tmp, 'cross.svg'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /edge "M560 384 H700" passes through "AWS Lambda"/);
+  assert.ok(!/M500 344 H572/.test(r.stderr), 'an edge that ends at an icon is fine');
+});
+
+test('embed fails an edge that starts inside its own icon', () => {
+  const bad = path.join(tmp, 'inside.src.svg');
+  fs.writeFileSync(bad, source.replace('d="M628 344 H664', 'd="M600 344 H664'));
+  const r = helperRun('embed', bad, path.join(tmp, 'inside.svg'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /ends inside Arch_AWS-Lambda_48/);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
