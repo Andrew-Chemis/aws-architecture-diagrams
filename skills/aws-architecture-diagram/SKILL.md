@@ -53,16 +53,22 @@ diagram with no AWS services in it, use a general diagram skill instead.
 5. **Lay out on paper first.** Assign every node a column and a row, then turn them into
    coordinates on the 4px grid. Write the source SVG with `<aws-icon>` placeholders.
 6. **Embed and lint**: `node aws-icons.mjs embed diagram.src.svg diagram.svg`. Fix every
-   problem it reports.
+   problem it reports, including an edge that passes through an icon or a node's label.
 7. **Look at it.** `node aws-icons.mjs png diagram.svg diagram.png`, open the PNG, and
    run the review checklist. Fix and repeat until it passes.
 8. **Deliver** `diagram.svg` (and the PNG if a raster is wanted). Keep `diagram.src.svg`
    beside it when the diagram lives in a repo, so later edits stay small; the source
    holds no icon data. Say which icon release was used and list anything left out.
+9. **draw.io, when asked** (or when the person will keep editing the diagram by hand):
+   `node aws-icons.mjs drawio diagram.src.svg diagram.drawio`. It converts the source
+   SVG, so run it after `embed` passes. The file opens in draw.io and diagrams.net with
+   the same layout: each icon is an image shape holding the untouched official icon, each
+   name and sublabel moves with its icon, and each edge is a connector bound to the icons
+   at both ends. Like the SVG, it holds icon data, so it never goes in a repository.
 
-The helper is `scripts/aws-icons.mjs` beside this file. If it is not there, write the
-block under "Helper script" to a temporary file and run that. It needs Node 20+ and
-`unzip`; `png` needs Playwright. The first `fetch` needs `aws.amazon.com` and
+The helper is `scripts/aws-icons.mjs` beside this file; the skill ships as its whole
+folder, so it is there. It needs Node 20+ and `unzip`; `png` needs Playwright; `drawio`
+needs nothing else. The first `fetch` needs `aws.amazon.com` and
 `d1.awsstatic.com`; if they are blocked, say so and ask for them to be allowed, or use
 `AWS_ICONS_DIR` or `AWS_ICONS_ZIP`.
 
@@ -126,11 +132,23 @@ rounded elbows:
 <path class="edge" d="M424 216 H464 Q472 216 472 224 V336 Q472 344 480 344 H572"/>
 ```
 
+The legend sits in the bottom strip, one entry per line style used: a 32px sample drawn
+with the edge's own classes, then its words 8px to the right. With numbered callouts, the
+steps follow on the same strip or under the diagram.
+
+```svg
+<path class="edge" d="M40 612 H72"/>
+<text class="legend" x="80" y="616">request path</text>
+<path class="edge async" d="M168 612 H200"/>
+<text class="legend" x="208" y="616">deploy path</text>
+```
+
 ## Layout rules
 
 **Canvas and grid**
 
-- Canvas 960×640 by default, 1280×720 for a slide. 40px outer margin. Title block in the
+- Canvas 960×640 by default; 960×720 when three rows and two nested groups don't fit;
+  1280×720 for a slide. 40px outer margin. Title block in the
   top 72px, legend strip in the bottom 56px.
 - Every x, y, width and height of an icon, a group or an edge is a multiple of 4. Text
   baselines are exempt.
@@ -143,11 +161,15 @@ rounded elbows:
 - Service icons at 48px (64px on a slide). Group icons at 32px. Resource icons
   (`Res_…`) at 48px, used only when the diagram is about one service's parts.
 - Non-AWS actors use the general resource icons: `Res_Users_48_Light`,
-  `Res_Client_48_Light`, `Res_Internet_48_Light`, `Res_Git-Repository_48_Light`.
+  `Res_Client_48_Light`, `Res_Internet_48_Light`, `Res_Git-Repository_48_Light` (also
+  for a CI source such as GitHub Actions). Never a coloured service tile for them.
 - Name line: the official service name with its "AWS" or "Amazon" prefix, one line.
   S3 is "Amazon S3", IAM is "AWS IAM".
 - Sublabel: what this instance does in this system, at most three words ("static site",
-  "deploy role (OIDC)"). Never a logical ID or an ARN.
+  "deploy role"). Never a logical ID or an ARN. A mechanism of a flow (OIDC, OAC, a
+  path) belongs on that edge, not in a sublabel.
+- Words come from the request or the code. Don't add qualifiers nobody gave ("browser",
+  "synchronous", "control plane").
 - System font stack only. Two weights, three sizes (20 title, 12 names, 10 the rest).
 
 **Groups**
@@ -173,8 +195,9 @@ the group icon before the first node.
 - Draw only the groups that carry meaning for the story. AWS Cloud always; Region when
   one is named or more than one is involved; VPC and subnets only when resources live in
   them. Global services (CloudFront, Route 53, IAM, WAF for CloudFront) sit inside AWS
-  Cloud but outside any Region. Managed services with no VPC attachment stay out of the
-  VPC box.
+  Cloud but outside any Region. AWS CloudFormation on a deploy path sits in the Region
+  its stacks deploy to. Managed services with no VPC attachment stay out of the VPC box.
+- Size each group to its contents plus the 24px padding: no empty column or row inside.
 - At most three levels of nesting. Deeper than that is a second diagram.
 
 **Edges**
@@ -182,14 +205,17 @@ the group icon before the first node.
 - Orthogonal only: horizontal and vertical segments with 8px rounded elbows. A straight
   line only when both ends share an axis. No diagonals, no curves.
 - Ink `#232F3E`, 1.2px, open arrowhead. Solid for synchronous request flow; dashed
-  `5 4` for async, deploy or control-plane flow. Explain both in the legend when both appear.
+  `5 4` for async, deploy or control-plane flow. Explain both in the legend when both
+  appear, in the request's words ("request path", "deploy path"), with each sample
+  drawn exactly as its edges are, arrowhead included.
 - One arrowhead per edge. Two directions are two edges, or one edge named for the initiator.
 - Edges are drawn before nodes and never pass behind a node or a label. Parallel edges
   stay 16px apart. Two edges leaving one icon leave from different points on its side.
 - Avoid crossings; if one is unavoidable, move a node before accepting it.
-- Edge labels are optional and short (at most 14 characters): a path, a protocol, a
-  trigger. They sit 8px above a horizontal segment on a paper-coloured mask rect, never
-  on top of a group border. When more than three edges need words, switch to numbered
+- Label an edge when the request or the code names its mechanism or verb (`/api/*`,
+  `OAC`, `OIDC`, `writes`). Short, at most 14 characters. A label sits 8px above a
+  horizontal segment on a paper-coloured mask rect, never on a group border: on an edge
+  that crosses a border, put it on the longer side. When more than five edges need words, switch to numbered
   step callouts: a 16px `#232F3E` circle with a white 10px numeral beside the edge, and
   the steps listed under the diagram or in the surrounding text.
 
@@ -248,9 +274,10 @@ Icon names follow the package: `Arch_<Service-Name>_48` for services (for exampl
 
 Lede (`.lede`, compiled by `lede build`) draws flow diagrams itself and knows nothing about
 AWS. This skill's pack file, `aws.pack.json` beside this file, teaches it the AWS names:
-which icon a kind such as `aws-lambda` means and how each AWS boundary is drawn. If the
-file is not there, write the block under "Pack file" to `aws.pack.json`.
+which icon a kind such as `aws-lambda` means and how each AWS boundary is drawn.
 
+- **Lede is optional.** Everything above works without it. Use this section only when
+  `lede` is installed and the person wants a Lede page; otherwise draw the SVG.
 - **Choosing:** use Lede lines when the diagram sits on a Lede page and automatic layout
   is good enough. Draw the SVG by hand with this skill when it goes in a README, a deck
   or a doc, or when the layout must be exact.
@@ -259,7 +286,13 @@ file is not there, write the block under "Pack file" to `aws.pack.json`.
   pack and the local icons:
   `lede build page.lede --pack aws.pack.json --icons "$(node aws-icons.mjs fetch)"`.
   Run `lede check` with the same two options and fix every `diagram-icon` warning.
-  The density budget, naming and collapse rules above still apply; Lede does the layout.
+  The density budget, naming, edge-label and collapse rules above still apply; Lede does
+  the layout. For the legend, end the diagram with
+  `NAME: legend solid="request path" dashed="deploy path"` (the request's words); if
+  `lede check` warns `diagram-option` on it, that Lede is too old, so drop the line and
+  say in the prose what solid and dashed mean. Look at
+  it with `node aws-icons.mjs png page.html page.png`. The grid, `<desc>` and `embed`
+  lines of the review checklist are for the hand-drawn SVG only.
 - **Otherwise:** draw the SVG with this skill and place it with an `image` line. The Lede
   CLI inlines a local file as a data URI, so the page stays one file:
   `image diagram.svg "Alt text that tells the flow" caption="…"`.
@@ -291,168 +324,3 @@ Look at the rendered PNG, not the source, and check each line:
 - Don't commit the icon package, and don't fetch icons from third-party mirrors.
 - Don't label a node with a logical ID, or draw one node per CloudFormation resource.
 
-## Pack file
-
-`aws.pack.json`, for `lede build --pack`:
-
-```json
-{
-  "lede-pack": 1,
-  "name": "aws",
-  "prefix": "aws-",
-  "icons": [
-    { "prefix": "Arch_", "suffix": "_48", "strip": ["Amazon-", "AWS-"] },
-    { "prefix": "Res_", "suffix": "_48_Light" }
-  ],
-  "aliases": {
-    "s3": "simple-storage-service",
-    "iam": "identity-and-access-management",
-    "sqs": "simple-queue-service",
-    "sns": "simple-notification-service",
-    "ses": "simple-email-service",
-    "kms": "key-management-service",
-    "acm": "certificate-manager",
-    "cfn": "cloudformation",
-    "ssm": "systems-manager",
-    "ecs": "elastic-container-service",
-    "eks": "elastic-kubernetes-service",
-    "ecr": "elastic-container-registry",
-    "elb": "elastic-load-balancing",
-    "apigw": "api-gateway",
-    "r53": "route-53"
-  },
-  "groups": {
-    "aws-cloud": { "stroke": "fg", "dash": "none", "icon": "AWS-Cloud-logo_32" },
-    "aws-account": { "stroke": "#E7157B", "dash": "none", "icon": "AWS-Account_32" },
-    "aws-region": { "stroke": "#00A4A6", "dash": "3 3", "icon": "Region_32" },
-    "aws-az": { "stroke": "#00A4A6", "dash": "6 4" },
-    "aws-vpc": { "stroke": "#8C4FFF", "dash": "none", "icon": "Virtual-private-cloud-VPC_32" },
-    "aws-public-subnet": { "stroke": "#7AA116", "dash": "none", "icon": "Public-subnet_32" },
-    "aws-private-subnet": { "stroke": "#00A4A6", "dash": "none", "icon": "Private-subnet_32" },
-    "aws-security-group": { "stroke": "#DD344C", "dash": "none" },
-    "aws-auto-scaling-group": { "stroke": "#ED7100", "dash": "6 4", "icon": "Auto-Scaling-group_32" },
-    "aws-data-center": { "stroke": "#7D8998", "dash": "none", "icon": "Corporate-data-center_32" }
-  }
-}
-```
-
-## Helper script
-
-`scripts/aws-icons.mjs`:
-
-```js
-#!/usr/bin/env node
-// aws-icons.mjs: fetch, search and embed the official AWS Architecture Icons.
-// Usage: fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png>
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
-const PAGE = 'https://aws.amazon.com/architecture/icons/';
-const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aws-architecture-icons');
-const CURRENT = path.join(CACHE, 'current');
-const die = (msg) => { console.error(msg); process.exit(1); };
-
-// The local copy: AWS_ICONS_DIR (an unzipped package anywhere on this machine) or the one `fetch` cached.
-function iconsDir() {
-  if (process.env.AWS_ICONS_DIR) return process.env.AWS_ICONS_DIR;
-  if (!fs.existsSync(CURRENT)) return null;
-  return path.join(CACHE, fs.readFileSync(CURRENT, 'utf8').trim());
-}
-
-// Downloads once. Later runs use the local copy and touch no network; `fetch --update` looks for a newer release.
-async function fetchIcons(update) {
-  const have = iconsDir();
-  if (have && !update) return have;
-  let zip = process.env.AWS_ICONS_ZIP; // a package the person downloaded by hand
-  let release = zip?.match(/_(\d{8})/)?.[1] || 'local';
-  if (!zip) {
-    const res = await fetch(PAGE, { headers: { 'user-agent': 'Mozilla/5.0' } });
-    if (!res.ok) die(`GET ${PAGE} returned ${res.status}. Allow aws.amazon.com and d1.awsstatic.com, or set AWS_ICONS_ZIP.`);
-    const url = (await res.text()).match(/https:\/\/[^"'\s\\]*Icon-package_(\d{8})[^"'\s\\]*\.zip/);
-    if (!url) die('No Icon-package zip link on the icons page; download it by hand and set AWS_ICONS_ZIP.');
-    release = url[1];
-    if (!fs.existsSync(path.join(CACHE, release))) {
-      const z = await fetch(url[0]);
-      if (!z.ok) die(`GET ${url[0]} returned ${z.status}`);
-      fs.mkdirSync(CACHE, { recursive: true });
-      zip = path.join(CACHE, `${release}.zip`);
-      fs.writeFileSync(zip, Buffer.from(await z.arrayBuffer()));
-    }
-  }
-  const dir = path.join(CACHE, release);
-  if (zip) {
-    fs.mkdirSync(dir, { recursive: true });
-    execFileSync('unzip', ['-q', '-o', zip, '*.svg', '-x', '__MACOSX/*', '-d', dir]);
-  }
-  fs.writeFileSync(CURRENT, release);
-  return dir;
-}
-
-function load() {
-  const dir = iconsDir();
-  if (!dir || !fs.existsSync(dir)) die('No local icons. Run `node aws-icons.mjs fetch`, or set AWS_ICONS_DIR to an unzipped package.');
-  const index = {};
-  for (const f of fs.readdirSync(dir, { recursive: true })) {
-    if (!f.endsWith('.svg') || f.includes('__MACOSX')) continue;
-    const key = path.basename(f, '.svg');
-    // Service and category icons ship at 16/32/48/64: keep 48. Everything else has one size.
-    if (/^Arch[_-]/.test(key) && !/_48$/.test(key)) continue;
-    index[key] = f;
-  }
-  return { dir, index };
-}
-
-const search = (index, terms) =>
-  Object.keys(index).filter((k) => terms.every((t) => k.toLowerCase().includes(t.toLowerCase()))).sort();
-
-function embed(input, output) {
-  const { dir, index } = load();
-  const problems = [];
-  let count = 0;
-  const attr = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
-  const svg = fs.readFileSync(input, 'utf8').replace(/<aws-icon\b[^>]*\/>/g, (tag) => {
-    const name = attr(tag, 'name');
-    const [x, y, size] = ['x', 'y', 'size'].map((a) => Number(attr(tag, a)));
-    if (!index[name]) {
-      const hint = search(index, (name || '').replace(/^(Arch|Res)_|_48.*$/g, '').split(/[-_]/).slice(-1));
-      problems.push(`unknown icon "${name}". Close: ${hint.slice(0, 6).join(', ') || 'none; use find'}`);
-      return tag;
-    }
-    if (![x, y, size].every(Number.isFinite)) problems.push(`${name}: x, y and size are required`);
-    if (x % 4 || y % 4) problems.push(`${name}: x=${x} y=${y} is off the 4px grid`);
-    if (name.startsWith('Arch_') && size < 40) problems.push(`${name}: service icons render at 48 or 64`);
-    count++;
-    const data = fs.readFileSync(path.join(dir, index[name])).toString('base64');
-    return `<image x="${x}" y="${y}" width="${size}" height="${size}" href="data:image/svg+xml;base64,${data}"/>`;
-  });
-  if (!/<svg[^>]*role="img"/.test(svg) || !/<title>/.test(svg) || !/<desc>/.test(svg))
-    problems.push('root <svg> needs role="img", a <title> and a <desc>');
-  if (/<image[^>]*transform=/.test(svg)) problems.push('icons must not carry a transform (no rotate, flip or skew)');
-  if (/filter=|<filter|drop-shadow/.test(svg)) problems.push('no shadows or filters');
-  if (problems.length) die(`embed failed:\n- ${problems.join('\n- ')}`);
-  fs.writeFileSync(output, svg);
-  console.log(`${output}: ${count} icons embedded, ${(svg.length / 1024).toFixed(1)} KB`);
-}
-
-async function png(input, output) {
-  let chromium;
-  try { ({ chromium } = createRequire(import.meta.url)('playwright')); }
-  catch { die('playwright is not installed; open the SVG in a browser instead'); }
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ deviceScaleFactor: 2 });
-  await page.setContent(`<body style="margin:0">${fs.readFileSync(input, 'utf8')}</body>`);
-  await page.locator('svg').first().screenshot({ path: output });
-  await browser.close();
-  console.log(output);
-}
-
-const [cmd, ...args] = process.argv.slice(2);
-if (cmd === 'fetch') console.log(await fetchIcons(args.includes('--update')));
-else if (cmd === 'find') console.log(search(load().index, args).join('\n') || 'no match');
-else if (cmd === 'embed' && args.length === 2) embed(...args);
-else if (cmd === 'png' && args.length === 2) await png(...args);
-else die('usage: aws-icons.mjs fetch [--update] | find <term>... | embed <in.svg> <out.svg> | png <in.svg> <out.png>');
-```

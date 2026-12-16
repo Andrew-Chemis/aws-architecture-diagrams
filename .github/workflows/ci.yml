@@ -25,5 +25,4 @@ jobs:
           node-version: 22
       # No install step: the repository has no dependencies.
       - run: node --test "test/*.test.mjs"
-      - run: node scripts/sync-skill.mjs --check
       - run: node scripts/release.mjs assets

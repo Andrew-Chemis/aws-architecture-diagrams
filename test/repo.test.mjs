@@ -1,9 +1,8 @@
-// Rules of the repository itself: no icon data in any tracked file, and the copies in SKILL.md match their files.
+// Rules of the repository itself: no icon data in any tracked file, and a lean SKILL.md whose files exist.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { synced } from '../scripts/sync-skill.mjs';
 import { latest, nextVersion } from '../scripts/release.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -11,7 +10,7 @@ const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--excl
 
 test('no tracked file is an icon, an archive or a built diagram', () => {
   for (const file of tracked) {
-    assert.ok(!/\.(zip|png|jpe?g|gif|webp|html)$/i.test(file), file);
+    assert.ok(!/\.(zip|png|jpe?g|gif|webp|html|drawio)$/i.test(file), file);
     assert.ok(!/(^|\/)(Arch|Res)_[^/]*\.svg$/.test(file), file);
     if (file.endsWith('.svg')) assert.ok(file.endsWith('.src.svg'), `${file}: only diagram sources, which hold no icon data`);
   }
@@ -20,12 +19,20 @@ test('no tracked file is an icon, an archive or a built diagram', () => {
 test('no tracked file holds embedded image data', () => {
   for (const file of tracked) {
     if (file.startsWith('test/')) continue;
-    assert.ok(!fs.readFileSync(new URL(file, root), 'utf8').includes('data:image/svg+xml;base64,PHN2'), file);
+    const text = fs.readFileSync(new URL(file, root), 'utf8');
+    assert.ok(!text.includes('data:image/svg+xml;base64,PHN2') && !text.includes('data:image/svg+xml,PHN2'), file);
   }
 });
 
-test('the copies of the helper and the pack at the end of SKILL.md are current', () => {
-  assert.equal(fs.readFileSync(new URL('skills/aws-architecture-diagram/SKILL.md', root), 'utf8'), synced());
+test('SKILL.md carries no copy of its files, and every file it names is beside it', () => {
+  const dir = 'skills/aws-architecture-diagram/';
+  const skill = fs.readFileSync(new URL(`${dir}SKILL.md`, root), 'utf8');
+  assert.ok(!/^## (Helper script|Pack file)$/m.test(skill));
+  assert.ok(!skill.includes('#!/usr/bin/env node'));
+  for (const file of ['scripts/aws-icons.mjs', 'aws.pack.json', 'reference/lede.md']) {
+    assert.ok(skill.includes(file.split('/').pop()), file);
+    assert.ok(fs.existsSync(new URL(dir + file, root)), file);
+  }
 });
 
 test('SKILL.md has the front matter a skill needs', () => {
