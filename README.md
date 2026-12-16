@@ -47,7 +47,7 @@ a copy elsewhere, `AWS_ICONS_ZIP` a zip you downloaded by hand, and `fetch --upd
 ## Develop
 
 ```sh
-npm test          # node --test: the pack's shape, the skill's embedded copies, the release script
+npm test          # node --test: the pack's shape, the helper's lint and draw.io export, the release script
 ```
 
 No dependencies. Commits are Conventional Commits. Every push to `main` that changes something releases the next

@@ -1,9 +1,8 @@
-// Rules of the repository itself: no icon data in any tracked file, and the copies in SKILL.md match their files.
+// Rules of the repository itself: no icon data in any tracked file, and a lean SKILL.md whose files exist.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { synced } from '../scripts/sync-skill.mjs';
 import { latest, nextVersion } from '../scripts/release.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -25,8 +24,15 @@ test('no tracked file holds embedded image data', () => {
   }
 });
 
-test('the copies of the helper and the pack at the end of SKILL.md are current', () => {
-  assert.equal(fs.readFileSync(new URL('skills/aws-architecture-diagram/SKILL.md', root), 'utf8'), synced());
+test('SKILL.md carries no copy of its files, and every file it names is beside it', () => {
+  const dir = 'skills/aws-architecture-diagram/';
+  const skill = fs.readFileSync(new URL(`${dir}SKILL.md`, root), 'utf8');
+  assert.ok(!/^## (Helper script|Pack file)$/m.test(skill));
+  assert.ok(!skill.includes('#!/usr/bin/env node'));
+  for (const file of ['scripts/aws-icons.mjs', 'aws.pack.json', 'reference/lede.md']) {
+    assert.ok(skill.includes(file.split('/').pop()), file);
+    assert.ok(fs.existsSync(new URL(dir + file, root)), file);
+  }
 });
 
 test('SKILL.md has the front matter a skill needs', () => {
