@@ -1,0 +1,38 @@
+name: Bug report
+description: The skill, the helper or the pack did something wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not attach a rendered diagram that embeds AWS icons to a file in the repository; a screenshot in this issue is fine.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - The skill (SKILL.md, the diagram it drew)
+        - aws-icons.mjs (fetch, find, embed, PNG, draw.io)
+        - The Lede pack (aws.pack.json)
+        - Release files or the plugin install
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: What you gave it
+      description: The description, CDK app, CloudFormation template or command. Trim it to the smallest one that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Release tag, Node version, and the Claude Code or Lede version if it matters.
+      placeholder: v0.1.1, Node 24, Claude Code 2.x

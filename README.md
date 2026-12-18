@@ -1,6 +1,14 @@
 # aws-architecture-diagrams
 
-AWS architecture diagrams with the official AWS Architecture Icons. Three things live here:
+[![CI](https://github.com/Andrew-Chemis/aws-architecture-diagrams/actions/workflows/ci.yml/badge.svg)](https://github.com/Andrew-Chemis/aws-architecture-diagrams/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Andrew-Chemis/aws-architecture-diagrams)](https://github.com/Andrew-Chemis/aws-architecture-diagrams/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+Draw clear AWS architecture diagrams with the official AWS Architecture Icons, from a plain description, a CDK app
+or a CloudFormation template. Works as a Claude Code plugin, a Claude.ai skill, or a pack for Lede, and exports to
+SVG, PNG and editable draw.io.
+
+Three things live here:
 
 | Path | What it is |
 | --- | --- |
@@ -53,6 +61,14 @@ npm test          # node --test: the pack's shape, the helper's lint and draw.io
 No dependencies. Commits are Conventional Commits. Every push to `main` that changes something releases the next
 patch version (`.github/workflows/release.yml`); a `chore(minor):` commit asks for a minor. Versions are tags only:
 nothing is committed back.
+
+## Contributing and support
+
+- Questions and ideas: [Discussions](https://github.com/Andrew-Chemis/aws-architecture-diagrams/discussions).
+- Bugs and requests: [issues](https://github.com/Andrew-Chemis/aws-architecture-diagrams/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules
+  the repository keeps.
+- Security problems: report privately, as [SECURITY.md](SECURITY.md) explains.
+- If this saves you time, you can sponsor the work with the Sponsor button at the top of the repository.
 
 ## Licence
 
