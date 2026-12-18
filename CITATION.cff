@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "aws-architecture-diagrams"
+abstract: "Draw AWS architecture diagrams with the official AWS Architecture Icons: a Claude Code plugin and Claude.ai skill, an icon downloader, draw.io export and a Lede pack."
+authors:
+  - given-names: Andrew
+    family-names: Chemis
+repository-code: "https://github.com/Andrew-Chemis/aws-architecture-diagrams"
+license: Apache-2.0
+keywords:
+  - aws
+  - architecture diagrams
+  - claude code
+  - agent skills
+  - svg
+  - draw.io
+  - lede
