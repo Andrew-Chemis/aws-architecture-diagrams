@@ -1,0 +1,23 @@
+name: Feature or icon request
+description: A new service, group kind, export format or rule for the skill.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to draw
+      description: The architecture or the diagram you could not get, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: For a new node or group kind, name the AWS icon it maps to. Group kinds must be ones AWS's own diagrams use.
+  - type: checkboxes
+    id: icons
+    attributes:
+      label: Icons
+      options:
+        - label: I understand the repository never holds AWS icon files; each machine downloads its own copy from AWS.
+          required: true
