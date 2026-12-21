@@ -1,0 +1,14 @@
+{
+  "name": "aws-architecture-diagrams",
+  "description": "AWS architecture diagrams with the official AWS Architecture Icons.",
+  "owner": {
+    "name": "Andrew-Chemis"
+  },
+  "plugins": [
+    {
+      "name": "aws-architecture-diagrams",
+      "source": "./",
+      "description": "Draw AWS architecture diagrams with the official AWS Architecture Icons, as a hand-placed SVG or as a Lede page."
+    }
+  ]
+}
