@@ -1,4 +1,4 @@
-# aws-architecture-diagrams
+# AWS Architecture Diagrams: an agent skill for Claude Code
 
 [![CI](https://github.com/Andrew-Chemis/aws-architecture-diagrams/actions/workflows/ci.yml/badge.svg)](https://github.com/Andrew-Chemis/aws-architecture-diagrams/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Andrew-Chemis/aws-architecture-diagrams)](https://github.com/Andrew-Chemis/aws-architecture-diagrams/releases/latest)
@@ -7,6 +7,40 @@
 Draw clear AWS architecture diagrams with the official AWS Architecture Icons, from a plain description, a CDK app
 or a CloudFormation template. Works as a Claude Code plugin, a Claude.ai skill, or a pack for Lede, and exports to
 SVG, PNG and editable draw.io.
+
+![An AWS architecture diagram drawn by the skill. Visitors pass AWS WAF and Amazon CloudFront to Amazon S3; CloudFront sends /api/* to AWS Lambda, which writes to Amazon DynamoDB. Below, GitHub Actions signs in through OIDC to a deploy role in AWS IAM, and AWS CloudFormation deploys the stacks. A legend marks solid lines as requests and dashed lines as deploys.](https://andrewchemis.dev/blog/img/aws-architecture-diagram-skill/alternative-skill.png)
+
+_Drawn by the skill from a short request for a website's request and deploy paths. A diagram source like it is in
+[`examples/website.src.svg`](examples/website.src.svg); built pictures stay outside the repository because they hold
+AWS icons._
+
+## Quick start
+
+In Claude Code:
+
+```text
+/plugin marketplace add Andrew-Chemis/aws-architecture-diagrams
+/plugin install aws-architecture-diagrams@aws-architecture-diagrams
+```
+
+Then ask for a diagram in plain words:
+
+```text
+Draw the request path of the CDK app in this repository.
+```
+
+The skill reads the synthesized CloudFormation templates, picks one question for the diagram to answer, keeps it to
+six to nine services and writes a self-contained SVG, then renders a PNG and checks it before it finishes. The first
+run downloads AWS's icon package once (about 23 MB) into `~/.cache/aws-architecture-icons/`; later runs are
+offline. It needs Node 22 or later and `unzip`, plus Playwright for the PNG preview.
+
+Other prompts that work:
+
+- "Draw an AWS architecture diagram for a serverless API: API Gateway, Lambda and DynamoDB behind Cognito."
+- "Diagram the network of `cdk.out/MyStack.template.json`: VPC, subnets and what sits in each."
+- "Export that diagram to draw.io so I can edit it by hand."
+
+## What is in the repository
 
 Three things live here:
 
@@ -22,7 +56,8 @@ contain one.
 
 ## Use it
 
-**As a Claude Code plugin.** The repository is a plugin (`.claude-plugin/plugin.json`) with the one skill. Another
+**As a Claude Code plugin.** The repository is a plugin (`.claude-plugin/plugin.json`) with the one skill, and a
+one-plugin marketplace (`.claude-plugin/marketplace.json`), so the two commands in Quick start install it. Another
 plugin or marketplace should point at this repository and not copy the skill.
 
 **As a Claude.ai skill.** Each release carries `aws-architecture-diagram-skill.zip`, the skill folder as Claude.ai
@@ -45,6 +80,15 @@ site: group region "us-west-2" kind=aws-region web
 
 `--pack` needs a Lede release that lists it in `lede build --help`. Each release here also carries `aws.pack.json`
 by itself. `skills/aws-architecture-diagram/reference/lede.md` lists the kinds.
+
+## Compared with AWS's official skill
+
+AWS publishes its own `aws-architecture-diagram` skill in
+[`awslabs/agent-plugins`](https://github.com/awslabs/agent-plugins), which writes draw.io XML with draw.io's built-in
+AWS shapes. This one draws the official icon files in a plain SVG and lints the result. On the same request it used
+about 23% fewer tokens in less than half the time; AWS's needs no download and opens straight in draw.io.
+[Two Agent Skills for AWS Architecture Diagrams](https://andrewchemis.dev/blog/aws-architecture-diagram-skill.html)
+has the full comparison. This is an independent project, not endorsed by AWS.
 
 ## The icons on your machine
 
