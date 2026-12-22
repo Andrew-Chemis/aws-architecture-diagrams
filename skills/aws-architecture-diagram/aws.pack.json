@@ -4,7 +4,9 @@
   "prefix": "aws-",
   "icons": [
     { "prefix": "Arch_", "suffix": "_48", "strip": ["Amazon-", "AWS-"] },
-    { "prefix": "Res_", "suffix": "_48_Light" }
+    { "prefix": "Res_", "suffix": "_48_Light" },
+    { "prefix": "Res_Amazon-VPC_", "suffix": "_48" },
+    { "prefix": "Res_Elastic-Load-Balancing_", "suffix": "_48" }
   ],
   "aliases": {
     "s3": "simple-storage-service",
@@ -21,7 +23,14 @@
     "ecr": "elastic-container-registry",
     "elb": "elastic-load-balancing",
     "apigw": "api-gateway",
-    "r53": "route-53"
+    "r53": "route-53",
+    "alb": "application-load-balancer",
+    "nlb": "network-load-balancer",
+    "nat": "nat-gateway",
+    "igw": "internet-gateway",
+    "vgw": "vpn-gateway",
+    "vpce": "endpoints",
+    "tgw": "transit-gateway"
   },
   "groups": {
     "aws-cloud": { "stroke": "fg", "dash": "none", "icon": "AWS-Cloud-logo_32" },
@@ -33,6 +42,9 @@
     "aws-private-subnet": { "stroke": "#00A4A6", "dash": "none", "icon": "Private-subnet_32" },
     "aws-security-group": { "stroke": "#DD344C", "dash": "none" },
     "aws-auto-scaling-group": { "stroke": "#ED7100", "dash": "6 4", "icon": "Auto-Scaling-group_32" },
+    "aws-spot-fleet": { "stroke": "#ED7100", "dash": "none", "icon": "Spot-Fleet_32" },
+    "aws-ec2-instance": { "stroke": "#ED7100", "dash": "none", "icon": "EC2-instance-contents_32" },
+    "aws-server": { "stroke": "#7D8998", "dash": "none", "icon": "Server-contents_32" },
     "aws-data-center": { "stroke": "#7D8998", "dash": "none", "icon": "Corporate-data-center_32" }
   }
 }

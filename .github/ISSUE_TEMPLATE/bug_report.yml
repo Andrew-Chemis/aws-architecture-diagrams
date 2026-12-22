@@ -6,13 +6,16 @@ body:
     attributes:
       value: |
         Thanks for the report. Please do not attach a rendered diagram that embeds AWS icons to a file in the repository; a screenshot in this issue is fine.
+
+        Issues are public: take account IDs, ARNs, private names and secrets out of anything you paste.
   - type: dropdown
     id: part
     attributes:
       label: Which part?
       options:
         - The skill (SKILL.md, the diagram it drew)
-        - aws-icons.mjs (fetch, find, embed, PNG, draw.io)
+        - aws-icons.mjs (fetch, find, check, embed, PNG, draw.io)
+        - inventory.mjs (reading a template)
         - The Lede pack (aws.pack.json)
         - Release files or the plugin install
     validations:

@@ -31,15 +31,19 @@ Draw the request path of the CDK app in this repository.
 ```
 
 The skill reads the synthesized CloudFormation templates, picks one question for the diagram to answer, keeps it to
-six to nine services and writes a self-contained SVG, then renders a PNG and checks it before it finishes. The first
-run downloads AWS's icon package once (about 23 MB) into `~/.cache/aws-architecture-icons/`; later runs are
-offline. It needs Node 22 or later and `unzip`, plus Playwright for the PNG preview.
+six to nine services and writes a self-contained SVG. A linter checks the layout, and the skill looks at a rendered PNG
+before it finishes. The first run downloads AWS's icon package once (about 14 MB) into
+`~/.cache/aws-architecture-icons/`; later runs are offline. It needs Node 22 or later and `unzip`, plus Playwright for the PNG preview.
 
 Other prompts that work:
 
 - "Draw an AWS architecture diagram for a serverless API: API Gateway, Lambda and DynamoDB behind Cognito."
 - "Diagram the network of `cdk.out/MyStack.template.json`: VPC, subnets and what sits in each."
+- "Draw the network account and the three workload accounts that share its Transit Gateway."
+- "Make a dark version of that diagram."
 - "Export that diagram to draw.io so I can edit it by hand."
+
+A system too big for one picture becomes an overview and a detail diagram for each part.
 
 ## What is in the repository
 
@@ -48,8 +52,11 @@ Three things live here:
 | Path | What it is |
 | --- | --- |
 | `skills/aws-architecture-diagram/SKILL.md` | The skill: how to turn a description, a CDK app or a CloudFormation template into a readable diagram, drawn as a hand-placed SVG. |
-| `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, embeds them in an SVG, renders a PNG and converts a diagram to an editable draw.io file. |
-| `skills/aws-architecture-diagram/aws.pack.json` | The Lede pack: teaches [Lede](https://github.com/lede-lang/lede) the `aws-` node kinds and the ten AWS group kinds. |
+| `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, lints a diagram source, embeds the icons in an SVG (light or dark), renders a PNG and converts a diagram to an editable draw.io file. |
+| `skills/aws-architecture-diagram/scripts/inventory.mjs` | Lists what a CloudFormation JSON template or a `cdk.out` folder deploys: services, subnets by Availability Zone, the connections it declares, and what it left out. |
+| `skills/aws-architecture-diagram/reference/` | Read only when needed: `complex.md` for VPC, multi-account and event-driven layouts, `lede.md` for Lede pages. |
+| `examples/` | Diagram sources that hold no icon data: a small website, a VPC across two Availability Zones, a hub-and-spoke network across accounts, an event-driven flow with numbered steps, and two Lede pages. |
+| `skills/aws-architecture-diagram/aws.pack.json` | The Lede pack: teaches [Lede](https://github.com/lede-lang/lede) the `aws-` node kinds and the AWS group kinds. |
 
 This repository holds no icon. AWS allows the icons in architecture diagrams and gives no licence to redistribute
 the set, so each machine downloads its own copy from AWS and nothing here, in a release or in a test fixture, may
@@ -62,7 +69,8 @@ one-plugin marketplace (`.claude-plugin/marketplace.json`), so the two commands 
 plugin or marketplace should point at this repository and not copy the skill.
 
 **As a Claude.ai skill.** Each release carries `aws-architecture-diagram-skill.zip`, the skill folder as Claude.ai
-uploads it.
+uploads it; upload the new zip to update. If your workspace blocks `aws.amazon.com` and `d1.awsstatic.com`, download
+the icon package from [AWS](https://aws.amazon.com/architecture/icons/) and attach the zip to the chat.
 
 **With Lede.** Lede knows nothing about AWS. Give it the pack and your local icons:
 
@@ -97,10 +105,17 @@ has the full comparison. This is an independent project, not endorsed by AWS.
 `~/.cache/aws-architecture-icons/<release>/`. Later runs use that copy and touch no network. `AWS_ICONS_DIR` names
 a copy elsewhere, `AWS_ICONS_ZIP` a zip you downloaded by hand, and `fetch --update` looks for a newer release.
 
+The linter and the inventory also work on their own, with no icons and no agent, for example in CI:
+
+```sh
+node skills/aws-architecture-diagram/scripts/aws-icons.mjs check docs/architecture.src.svg
+node skills/aws-architecture-diagram/scripts/inventory.mjs cdk.out
+```
+
 ## Develop
 
 ```sh
-npm test          # node --test: the pack's shape, the helper's lint and draw.io export, the release script
+npm test          # node --test: the pack, the lint, the draw.io export, the inventory, the examples, the release script
 ```
 
 No dependencies. Commits are Conventional Commits. Every push to `main` that changes something releases the next

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 1280 752" width="1280" height="752"
+     font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>One network account, three workload accounts</title>
+  <desc>Apps in the data center reach each workload account over AWS Direct Connect and one AWS Transit Gateway, which sends traffic through AWS Network Firewall.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 L7 4 L1 7" fill="none" stroke="#232F3E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 600; fill: #232F3E; }
+      .eyebrow { font-size: 10px; letter-spacing: 0.08em; fill: #5F6B7A; }
+      .name { font-size: 12px; font-weight: 600; fill: #232F3E; text-anchor: middle; }
+      .sub, .elabel { font-size: 10px; fill: #5F6B7A; text-anchor: middle; }
+      .group { font-size: 12px; fill: #232F3E; }
+      .legend { font-size: 10px; fill: #5F6B7A; }
+      .edge { fill: none; stroke: #232F3E; stroke-width: 1.2; marker-end: url(#arrow); }
+      .async { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="1280" height="752" fill="#FFFFFF"/>
+
+  <text class="eyebrow" x="40" y="36">NETWORK</text>
+  <text class="title" x="40" y="60">One network account, three workload accounts</text>
+
+  <!-- groups -->
+  <rect x="40" y="344" width="168" height="160" fill="none" stroke="#7D8998"/>
+  <aws-icon name="Corporate-data-center_32" x="40" y="344" size="32"/>
+  <text class="group" x="80" y="364">Data center</text>
+  <rect x="304" y="80" width="936" height="632" fill="none" stroke="#232F3E"/>
+  <aws-icon name="AWS-Cloud-logo_32" x="304" y="80" size="32"/>
+  <text class="group" x="344" y="100">AWS Cloud</text>
+  <rect x="336" y="152" width="368" height="352" fill="none" stroke="#E7157B"/>
+  <aws-icon name="AWS-Account_32" x="336" y="152" size="32"/>
+  <text class="group" x="376" y="172">Network account</text>
+  <rect x="832" y="128" width="376" height="176" fill="none" stroke="#E7157B"/>
+  <aws-icon name="AWS-Account_32" x="832" y="128" size="32"/>
+  <text class="group" x="872" y="148">Production account</text>
+  <rect x="848" y="168" width="344" height="120" fill="none" stroke="#8C4FFF"/>
+  <aws-icon name="Virtual-private-cloud-VPC_32" x="848" y="168" size="32"/>
+  <text class="group" x="888" y="188">VPC</text>
+  <rect x="832" y="320" width="376" height="176" fill="none" stroke="#E7157B"/>
+  <aws-icon name="AWS-Account_32" x="832" y="320" size="32"/>
+  <text class="group" x="872" y="340">Development account</text>
+  <rect x="848" y="360" width="344" height="120" fill="none" stroke="#8C4FFF"/>
+  <aws-icon name="Virtual-private-cloud-VPC_32" x="848" y="360" size="32"/>
+  <text class="group" x="888" y="380">VPC</text>
+  <rect x="832" y="512" width="376" height="176" fill="none" stroke="#E7157B"/>
+  <aws-icon name="AWS-Account_32" x="832" y="512" size="32"/>
+  <text class="group" x="872" y="532">Shared services account</text>
+  <rect x="848" y="552" width="344" height="120" fill="none" stroke="#8C4FFF"/>
+  <aws-icon name="Virtual-private-cloud-VPC_32" x="848" y="552" size="32"/>
+  <text class="group" x="888" y="572">VPC</text>
+
+  <!-- edges -->
+  <path class="edge" d="M152 420 H380"/>
+  <path class="edge" d="M436 420 H572"/>
+  <path class="edge" d="M600 392 V252 Q600 244 592 244 H436"/>
+  <path class="edge" d="M628 404 H720 Q728 404 728 396 V236 Q728 228 736 228 H844"/>
+  <path class="edge" d="M628 420 H844"/>
+  <path class="edge" d="M628 436 H720 Q728 436 728 444 V604 Q728 612 736 612 H844"/>
+  <text class="elabel" x="516" y="236">inspection</text>
+  <text class="elabel" x="784" y="412">attachment</text>
+
+  <!-- nodes -->
+  <aws-icon name="Res_Servers_48_Light" x="100" y="396" size="48"/>
+  <text class="name" x="124" y="464">On-premises apps</text>
+  <aws-icon name="Arch_AWS-Direct-Connect_48" x="384" y="396" size="48"/>
+  <text class="name" x="408" y="464">AWS Direct Connect</text>
+  <aws-icon name="Arch_AWS-Transit-Gateway_48" x="576" y="396" size="48"/>
+  <text class="name" x="600" y="464">AWS Transit Gateway</text>
+  <text class="sub" x="600" y="478">shared with accounts</text>
+  <aws-icon name="Arch_AWS-Network-Firewall_48" x="384" y="220" size="48"/>
+  <text class="name" x="408" y="288">AWS Network Firewall</text>
+  <aws-icon name="Arch_Amazon-Elastic-Container-Service_48" x="996" y="204" size="48"/>
+  <text class="name" x="1020" y="272">Amazon ECS</text>
+  <aws-icon name="Arch_Amazon-Elastic-Container-Service_48" x="996" y="396" size="48"/>
+  <text class="name" x="1020" y="464">Amazon ECS</text>
+  <aws-icon name="Arch_AWS-Directory-Service_48" x="996" y="588" size="48"/>
+  <text class="name" x="1020" y="656">AWS Directory Service</text>
+</svg>

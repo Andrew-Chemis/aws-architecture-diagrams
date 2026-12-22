@@ -44,6 +44,9 @@ test('the rules name the files of the AWS package as the skill says', () => {
   assert.equal(slug('Res_Users_48_Light'), 'users');
   assert.equal(slug('Arch_AWS-Lambda_64'), null, 'only the 48-unit service icons');
   assert.equal(slug('Res_Users_48_Dark'), null, 'only the light general icons');
+  assert.equal(slug('Res_Amazon-VPC_NAT-Gateway_48'), pack.aliases.nat);
+  assert.equal(slug('Res_Amazon-VPC_Endpoints_48'), pack.aliases.vpce);
+  assert.equal(slug('Res_Elastic-Load-Balancing_Application-Load-Balancer_48'), pack.aliases.alb);
   assert.equal(pack.aliases.s3, 'simple-storage-service');
 });
 
@@ -56,9 +59,9 @@ test('every alias is a short lowercase word for a longer name', () => {
 
 test('every group kind starts with the prefix and holds only a hex stroke, a dash pattern and a file name', () => {
   const kinds = Object.keys(pack.groups);
-  assert.equal(kinds.length, 10);
+  assert.equal(kinds.length, 13);
   for (const [kind, look] of Object.entries(pack.groups)) {
-    assert.match(kind, /^aws-[a-z][a-z-]*$/);
+    assert.match(kind, /^aws-[a-z][a-z0-9-]*$/);
     for (const key of Object.keys(look)) assert.ok(['stroke', 'dash', 'icon'].includes(key), `${kind}.${key}`);
     assert.match(look.stroke, /^(#[0-9a-fA-F]{6}|fg)$/, kind);
     assert.match(look.dash, /^(none|\d{1,2}( \d{1,2}){0,3})$/, kind);

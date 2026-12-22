@@ -41,7 +41,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     fs.mkdirSync('dist');
     fs.copyFileSync(`${skill}/aws.pack.json`, 'dist/aws.pack.json');
     // The zip holds the folder itself, as Claude.ai uploads a skill.
-    execFileSync('zip', ['-q', '-r', '-X', '../dist/aws-architecture-diagram-skill.zip', 'aws-architecture-diagram'], { cwd: 'skills' });
+    fs.cpSync(skill, 'dist/aws-architecture-diagram', { recursive: true });
+    fs.copyFileSync('LICENSE', 'dist/aws-architecture-diagram/LICENSE');
+    execFileSync('zip', ['-q', '-r', '-X', 'aws-architecture-diagram-skill.zip', 'aws-architecture-diagram'], { cwd: 'dist' });
+    fs.rmSync('dist/aws-architecture-diagram', { recursive: true });
     console.log(fs.readdirSync('dist').join('\n'));
   } else {
     console.error('usage: release.mjs next | assets');
