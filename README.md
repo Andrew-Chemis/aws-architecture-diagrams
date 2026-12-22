@@ -3,6 +3,7 @@
 [![CI](https://github.com/Andrew-Chemis/aws-architecture-diagrams/actions/workflows/ci.yml/badge.svg)](https://github.com/Andrew-Chemis/aws-architecture-diagrams/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Andrew-Chemis/aws-architecture-diagrams)](https://github.com/Andrew-Chemis/aws-architecture-diagrams/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/sponsor-AndrewChemis-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/AndrewChemis)
 
 Draw clear AWS architecture diagrams with the official AWS Architecture Icons, from a plain description, a CDK app
 or a CloudFormation template. Works as a Claude Code plugin, a Claude.ai skill, or a pack for Lede, and exports to
@@ -112,7 +113,7 @@ nothing is committed back.
 - Bugs and requests: [issues](https://github.com/Andrew-Chemis/aws-architecture-diagrams/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules
   the repository keeps.
 - Security problems: report privately, as [SECURITY.md](SECURITY.md) explains.
-- If this saves you time, you can sponsor the work with the Sponsor button at the top of the repository.
+- If this saves you time, you can [sponsor the work on GitHub](https://github.com/sponsors/AndrewChemis).
 
 ## Licence
 
