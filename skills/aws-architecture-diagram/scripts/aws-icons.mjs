@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PAGE = 'https://aws.amazon.com/architecture/icons/';
 const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aws-architecture-icons');
@@ -12,10 +13,12 @@ const CURRENT = path.join(CACHE, 'current');
 const USAGE = `usage: aws-icons.mjs <command>
   fetch [--update]                       download the icon package once and print its folder
   find <term>...                         icon names that match every term, or else each term on its own
-  check <in.src.svg>                     lint a source; needs no icons, and checks icon names when there is a local copy
+  check <in.src.svg>...                  lint sources; needs no icons, and checks icon names when there is a local copy;
+                                         several files are also checked against each other
   embed [--dark] <in.src.svg> <out.svg>  lint, then write the SVG with the icons in it
   png <in.svg|page.html> <out.png>       render at 2x (needs Playwright)
-  drawio [--dark] <in.src.svg> <out.drawio>`;
+  drawio [--dark] <in.src.svg> <out.drawio>
+--allow-ids lets account IDs and ARNs through check, embed and drawio, when the person asked for them`;
 const die = (msg) => { console.error(msg); process.exit(1); };
 
 // The local copy: AWS_ICONS_DIR (an unzipped package anywhere on this machine) or the one `fetch` cached.
@@ -71,7 +74,7 @@ async function fetchIcons(update) {
 
 const hasIcons = (dir) => fs.existsSync(dir) && fs.readdirSync(dir).length > 0;
 
-function load() {
+export function load() {
   const dir = iconsDir();
   if (!dir || !hasIcons(dir)) die('No local icons. Run `node aws-icons.mjs fetch`, or set AWS_ICONS_DIR to an unzipped package.');
   const index = {};
@@ -109,7 +112,7 @@ const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)\s*=\s*(?:"
 const edgePoints = (tag, a) => (tag === 'line' ? [[+a.x1, +a.y1], [+a.x2, +a.y2]] : pathPoints(a.d));
 
 // The source as a flat list of elements in drawing order, with the look each one gets from the <style> block and its own attributes.
-function parse(src) {
+export function parse(src) {
   const plain = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
   const bare = src.replace(/<!--[\s\S]*?-->/g, '');
   const classes = {};
@@ -131,10 +134,28 @@ function parse(src) {
     items.push({ tag: m[1], a: attrs(m[2]), text: plain(m[4] || ''), lines: /<tspan/.test(m[4] || '') });
   const root = attrs(bare.match(/<svg\b[^>]*>/)?.[0] || '');
   const [, , W, H] = (root.viewBox || '0 0 960 640').split(/[\s,]+/).map(Number);
-  return { items, look, root, W, H, bare, body, title: plain(bare.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] || ''), desc: plain(bare.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] || '') };
+  return { items, look, root, W, H, bare, body, raw: src.replace(/<metadata\b[\s\S]*?<\/metadata>/g, ''), comments: [...src.matchAll(/<!--([\s\S]*?)-->/g)].map((m) => m[1].trim()), title: plain(bare.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] || ''), desc: plain(bare.match(/<desc[^>]*>([\s\S]*?)<\/desc>/)?.[1] || '') };
 }
 
 const isPaper = (i, W, H) => i.tag === 'rect' && !(Number(i.a.x) > 0) && !(Number(i.a.y) > 0) && parseFloat(i.a.width) >= W && parseFloat(i.a.height) >= H;
+
+// What a diagram says: its icons as nodes with the text under them, and which node each edge runs from and to.
+// A centred text whose baseline is within 40px under an icon, on its axis, is that node's label.
+export function structure({ items, look }) {
+  const nodes = items.filter((i) => i.tag === 'aws-icon').map((it) => ({ it, x: +it.a.x, y: +it.a.y, s: +it.a.size, labels: [] }));
+  for (const t of items.filter((i) => i.tag === 'text')) {
+    const tx = +t.a.x, ty = +t.a.y;
+    if (look(t.a)['text-anchor'] === 'middle') nodes.find((i) => Math.abs(i.x + i.s / 2 - tx) <= 2 && ty > i.y + i.s && ty <= i.y + i.s + 40)?.labels.push(t);
+  }
+  const at = ([x, y]) => nodes.find((i) => x >= i.x - 12 && x <= i.x + i.s + 12 && y >= i.y - 12 && y <= i.y + i.s + 12);
+  const lines = items.filter((i) => i.tag === 'path' || i.tag === 'line').map((it) => ({ it, pts: edgePoints(it.tag, it.a) })).filter((e) => e.pts.length > 1);
+  const on = ([x, y], e) => e.pts.slice(1).some((q, k) => { const p = e.pts[k]; return x >= Math.min(p[0], q[0]) - 4 && x <= Math.max(p[0], q[0]) + 4 && y >= Math.min(p[1], q[1]) - 4 && y <= Math.max(p[1], q[1]) + 4; });
+  for (const e of lines) [e.from, e.to] = [at(e.pts[0]), at(e.pts.at(-1))];
+  // A branch that ends on another edge goes where that edge goes, and one that starts there comes from where it comes.
+  const branch = (e, side) => lines.find((o) => o !== e && o[side] && on(side === 'to' ? e.pts.at(-1) : e.pts[0], o))?.[side];
+  const edges = lines.map((e) => ({ ...e, from: e.from ?? branch(e, 'from'), to: e.to ?? branch(e, 'to') }));
+  return { nodes, at, edges };
+}
 
 // The dark form of a source: the skill's three neutrals swapped, and the general and AWS Cloud icons in their dark files.
 function source(input, dark) {
@@ -156,9 +177,12 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+// Credentials with a recognisable shape: AWS keys, private keys, GitHub, Slack and Stripe tokens, JWTs, and `password=...`.
+const SECRET = /\b(?:AKIA|ASIA)[A-Z\d]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{30,}|\bgithub_pat_\w{30,}|\bxox[abeprs]-[\w-]{10,}|\b[rs]k_live_\w{16,}|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.|\b(?:password|passwd|secret|token|api_?key)\s*[=:]\s*[^\s<"']{8,}|:\/\/[^\s\/:@]+:[^\s\/@]+@/i;
+
 // What a reader would see as a fault. Problems stop `embed`; notes are printed and let through.
 // Text width is estimated from the character count, a little narrow, so what it reports is a real collision.
-function lint({ items, look, root, W, H, bare, body, title, desc }) {
+function lint({ items, look, root, W, H, bare, body, raw, comments, title, desc }, allowIds) {
   const problems = [], notes = [];
   const off = (...v) => v.some((x) => x % 4);
   const box = (x, y, w, h) => ({ x0: x, y0: y, x1: x + w, y1: y + h });
@@ -214,12 +238,15 @@ function lint({ items, look, root, W, H, bare, body, title, desc }) {
   const onBorder = (p, g) => near(p, g, 8) && !(p[0] > g.x0 + 8 && p[0] < g.x1 - 8 && p[1] > g.y0 + 8 && p[1] < g.y1 - 8);
   const pairs = (list, fn) => list.forEach((a, i) => list.slice(i + 1).forEach((b) => fn(a, b)));
 
+  // AWS draws these on the VPC border, so they and their names may cross that one.
+  const straddles = (i, g) => /^Res_Amazon-VPC_(Internet-Gateway|VPN-Gateway|Endpoints)_/.test(i.what) && g.stroke === '#8C4FFF';
+
   // Off the page.
   const page = { x0: 0, y0: 0, x1: W, y1: H };
   for (const b of [...icons, ...groups, ...labels, ...dots]) if (!inside(b, page)) problems.push(`${b.what} runs off the canvas`);
 
   // Edges: through an icon or a node's text, ending in an icon or in empty space, diagonal, or on top of one another.
-  const solid = [...icons, ...labels.filter((l) => l.cls.some((c) => ['name', 'sub', 'group'].includes(c)))];
+  const solid = [...icons, ...labels.filter((l) => !l.cls.includes('elabel') && !dots.some((d) => meets(l, d)))];
   for (const e of edges) {
     if (e.segs.some(([p, q]) => p[0] !== q[0] && p[1] !== q[1])) problems.push(`${e.what} has a diagonal segment`);
     const ends = [e.pts[0], e.pts.at(-1)];
@@ -236,6 +263,12 @@ function lint({ items, look, root, W, H, bare, body, title, desc }) {
     e.sample = sample && !held.some(Boolean);
     if (!held.every(Boolean) && !e.sample)
       problems.push(`${e.what} ends in empty space at ${ends[held.indexOf(false)]}; end it at an icon, a group border or another edge`);
+  }
+  // A mask hides the line behind its own label and nothing else.
+  for (const m of masks) {
+    const own = labels.filter((l) => meets(l, m)), at = `the mask at ${m.x0},${m.y0}`;
+    for (const e of edges) if (e.segs.some((s) => segHits(s, m)) && !own.some((l) => e.segs.some((s) => segHits(s, l)))) problems.push(`${at} cuts ${e.what}; make it smaller or move its label`);
+    for (const g of groups) if (meets(m, g) && !inside(m, g, 1) && !icons.some((i) => meets(i, m) && straddles(i, g))) problems.push(`${at} cuts the border of ${g.what}; make it smaller or move its label`);
   }
   pairs(edges, (a, b) => {
     let gap = Infinity, cross = false;
@@ -256,8 +289,6 @@ function lint({ items, look, root, W, H, bare, body, title, desc }) {
     else if (cross) notes.push(`${a.what} crosses ${b.what}`);
   });
 
-  // AWS draws these on the VPC border, so they and their names may cross that one.
-  const straddles = (i, g) => /^Res_Amazon-VPC_(Internet-Gateway|VPN-Gateway|Endpoints)_/.test(i.what) && g.stroke === '#8C4FFF';
   const rides = (l, g) => icons.some((i) => straddles(i, g) && meets(i, g) && !inside(i, g) && Math.abs((l.x0 + l.x1 - i.x0 - i.x1) / 2) <= 2 && l.y0 > i.y1 && l.y1 <= i.y1 + 40);
 
   // Text on text, text on an icon, and a node's text or an edge label across a group border.
@@ -270,8 +301,10 @@ function lint({ items, look, root, W, H, bare, body, title, desc }) {
     if (!dots.some((d) => meets(l, d)) && contrast(l.fill, paper) < 4.5) notes.push(`${l.what} is hard to read: ${l.fill} on ${paper} is under 4.5:1`);
     if (l.cls.includes('elabel') && l.text.length > 14) notes.push(`${l.what} is over 14 characters; shorten it or number the step`);
   }
-  for (const [what, text] of [...labels.map((l) => [l.what, l.text]), ['the <title>', title], ['the <desc>', desc]])
-    if (/\b\d{12}\b|\barn:aws/.test(text)) notes.push(`${what} shows an account ID or an ARN; keep it only if the person asked`);
+  // The source is committed and published too, so its attributes and comments count as much as its labels.
+  for (const [what, text] of [...labels.map((l) => [l.what, l.text]), ['the <title>', title], ['the <desc>', desc], ...comments.map((c) => ['a comment', c]), ...items.filter((i) => i.a.from).map((i) => ['a from="…"', i.a.from])])
+    if (/\b\d{12}\b|\barn:aws/.test(text)) (allowIds ? notes : problems).push(`${what} shows an account ID or an ARN; take it out, or pass --allow-ids if the person asked for it`);
+  if (SECRET.test(raw)) problems.push('something in the source looks like a secret (a key, a token or a password); take it out');
   const nodes = icons.filter((i) => !i.corner).length, lines = edges.filter((e) => !e.sample).length;
   if (nodes > 12) notes.push(`${nodes} nodes; over 12, split the picture unless they repeat one pattern`);
   if (lines > 14) notes.push(`${lines} edges; over 14, remove some or split the picture`);
@@ -291,7 +324,7 @@ function lint({ items, look, root, W, H, bare, body, title, desc }) {
 
 const GENERIC = /^(aws|amazon|arch|res|light|dark|\d+)$/;
 const words = (s) => s.toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
-const search = (index, term) => {
+export const search = (index, term) => {
   const all = words(term), wanted = all.some((w) => !GENERIC.test(w)) ? all.filter((w) => !GENERIC.test(w)) : all;
   return Object.keys(index).filter((k) => wanted.length && wanted.every((w) => k.toLowerCase().includes(w)))
     .sort((a, b) => b.startsWith('Arch') - a.startsWith('Arch') || a.length - b.length || a.localeCompare(b)); // the service itself first
@@ -329,17 +362,45 @@ function report(cmd, { problems, notes }) {
 
 // Lints a source for a command, with its icon names when `index` is given, and returns it parsed.
 function linted(cmd, src, index) {
-  const doc = parse(src), result = lint(doc);
+  const doc = parse(src), result = lint(doc, ALLOW_IDS);
   const names = new Set(doc.items.filter((i) => i.tag === 'aws-icon').map((i) => i.a.name || ''));
   if (index) for (const name of names) if (!Object.hasOwn(index, name)) result.problems.push(`unknown icon "${name}". Close: ${suggest(index, name)}`);
   report(cmd, result);
   return doc;
 }
 
-function check(input) {
+function check(inputs) {
   const dir = iconsDir(), index = dir && hasIcons(dir) ? load() : null;
-  const { items } = linted('check', source(input), index);
-  console.log(`${input}: ok, ${items.filter((i) => i.tag === 'aws-icon').length} icons${index ? '' : ' (names not checked: no local icons, run fetch)'}`);
+  const docs = inputs.map((input) => {
+    const doc = linted(`check ${input}`, source(input), index);
+    console.log(`${input}: ok, ${doc.items.filter((i) => i.tag === 'aws-icon').length} icons${index ? '' : ' (names not checked: no local icons, run fetch)'}`);
+    return [input, structure(doc).nodes];
+  });
+  report('check across files', across(docs));
+}
+
+// An overview and its details show the same things: one thing keeps its name, its icon and its place in the order.
+// Nodes are the same thing when they share a `from`, or their name and sublabel in any spelling.
+function across(docs) {
+  const problems = [], notes = [], seen = new Map();
+  const flat = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
+  const things = docs.map(([file, nodes]) => new Map(nodes.filter((n) => n.labels.length).map((n) => {
+    const shown = n.labels.map((t) => t.text).join(', ');
+    const thing = { file, n, shown, icon: n.it.a.name };
+    const key = n.it.a.from ? `from ${n.it.a.from.split(',').map((s) => s.trim()).sort().join()}` : flat(shown);
+    const first = seen.get(key) ?? seen.set(key, thing).get(key);
+    if (first.shown !== shown) problems.push(`"${first.shown}" in ${first.file} is "${shown}" in ${file}; use one name`);
+    if (first.icon !== thing.icon) problems.push(`"${shown}" has ${first.icon} in ${first.file} and ${thing.icon} in ${file}`);
+    return [key, thing];
+  })));
+  things.forEach((a, i) => things.slice(i + 1).forEach((b) => {
+    const both = [...a.keys()].filter((k) => b.has(k));
+    both.forEach((k, j) => both.slice(j + 1).forEach((l) => {
+      const across = (m) => m.get(k).n.x - m.get(l).n.x;
+      if (across(a) * across(b) < 0) notes.push(`"${a.get(k).shown}" and "${a.get(l).shown}" change sides between ${a.get(k).file} and ${b.get(k).file}`);
+    }));
+  }));
+  return { problems: [...new Set(problems)], notes };
 }
 
 function embed(input, output, dark) {
@@ -348,7 +409,7 @@ function embed(input, output, dark) {
   linted('embed', src, index);
   let count = 0;
   const svg = src.replace(/<!--[\s\S]*?-->|<aws-icon\b[^>]*?(?:\/>|>\s*<\/aws-icon>)/g, (tag) => {
-    if (tag.startsWith('<!--')) return tag;
+    if (tag.startsWith('<!--')) return /^<!--\s*left out:/i.test(tag) ? '' : tag; // a note for `compare`, not for the reader
     const { name, x, y, size } = attrs(tag);
     count++;
     return `<image x="${x}" y="${y}" width="${size}" height="${size}" href="data:image/svg+xml;base64,${fs.readFileSync(index[name]).toString('base64')}"/>`;
@@ -392,14 +453,8 @@ function drawio(input, output, dark) {
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const paper = items.find((i) => isPaper(i, W, H))?.a.fill?.toUpperCase() || '#FFFFFF';
 
-  const icons = items.filter((i) => i.tag === 'aws-icon').map((i) => Object.assign(i, { x: +i.a.x, y: +i.a.y, s: +i.a.size }));
-  // A centred text whose baseline is within 40px under an icon, on its axis, is that node's label.
-  for (const t of items.filter((i) => i.tag === 'text')) {
-    const tx = +t.a.x, ty = +t.a.y;
-    const owner = icons.find((i) => look(t.a)['text-anchor'] === 'middle' && Math.abs(i.x + i.s / 2 - tx) <= 2 && ty > i.y + i.s && ty <= i.y + i.s + 40);
-    if (owner) { (owner.labels ??= []).push(t); t.owned = true; }
-  }
-  const hit = (x, y) => icons.find((i) => x >= i.x - 12 && x <= i.x + i.s + 12 && y >= i.y - 12 && y <= i.y + i.s + 12);
+  const { nodes: icons, at: hit } = structure({ items, look });
+  const nodeOf = new Map(icons.map((i) => [i.it, i])), owned = new Set(icons.flatMap((i) => i.labels));
   const ids = new Map(icons.map((i, n) => [i, `icon-${n + 1}`]));
   const font = 'fontFamily=Helvetica;';
   const cells = [];
@@ -412,16 +467,19 @@ function drawio(input, output, dark) {
     const g = groups.find((o) => o.w * o.h > w * h && x >= o.x && y >= o.y && x + w <= o.x + o.w && y + h <= o.y + o.h);
     return `parent="${g?.id || 1}"><mxGeometry x="${x - (g?.x || 0)}" y="${y - (g?.y || 0)}" width="${w}" height="${h}" as="geometry"/>`;
   };
+  // An edge may end at a group (a transit gateway to a VPC): just outside its border, as at an icon.
+  const border = ([x, y]) => groups.find((g) => x >= g.x - 8 && x <= g.x + g.w + 8 && y >= g.y - 8 && y <= g.y + g.h + 8 && !(x > g.x && x < g.x + g.w && y > g.y && y < g.y + g.h));
   let n = 0;
   for (const it of items) {
     const c = look(it.a);
     if (it.tag === 'aws-icon') {
+      const node = nodeOf.get(it);
       const data = fs.readFileSync(index[it.a.name]).toString('base64');
-      const label = (it.labels || []).map((t) => {
+      const label = node.labels.map((t) => {
         const l = look(t.a);
         return `<div style="font-size:${num(l['font-size'], 12)}px;font-weight:${l['font-weight'] || 400};color:${l.fill || '#232F3E'}">${esc(t.text)}</div>`;
       }).join('');
-      cells.push(`<mxCell id="${ids.get(it)}" value="${esc(label)}" style="shape=image;image=data:image/svg+xml,${data};aspect=fixed;imageAspect=1;html=1;verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;spacingTop=2;whiteSpace=nowrap;${font}" vertex="1" ${place(it.x, it.y, it.s, it.s)}</mxCell>`);
+      cells.push(`<mxCell id="${ids.get(node)}" value="${esc(label)}" style="shape=image;image=data:image/svg+xml,${data};aspect=fixed;imageAspect=1;html=1;verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;spacingTop=2;whiteSpace=nowrap;${font}" vertex="1" ${place(node.x, node.y, node.s, node.s)}</mxCell>`);
     } else if (it.tag === 'rect') {
       const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((k) => num(it.a[k], 0));
       const stroke = c.stroke && c.stroke !== 'none' ? c.stroke : null;
@@ -430,7 +488,7 @@ function drawio(input, output, dark) {
     } else if (it.tag === 'circle') {
       const [cx, cy, r] = ['cx', 'cy', 'r'].map((k) => num(it.a[k], 0));
       cells.push(`<mxCell id="shape-${++n}" value="" style="ellipse;fillColor=${c.fill || '#000000'};strokeColor=${c.stroke || 'none'};html=1;" vertex="1" parent="1"><mxGeometry x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" as="geometry"/></mxCell>`);
-    } else if (it.tag === 'text' && !it.owned) {
+    } else if (it.tag === 'text' && !owned.has(it)) {
       const size = num(c['font-size'], 12), anchor = c['text-anchor'] || 'start';
       const w = Math.ceil(it.text.length * size * 0.62) + 4, h = Math.ceil(size * 1.4);
       const x = +it.a.x - (anchor === 'middle' ? w / 2 : anchor === 'end' ? w : 0), y = +it.a.y - size * 1.05;
@@ -445,12 +503,13 @@ function drawio(input, output, dark) {
         const [[ax, ay], [bx, by]] = [pts[k], pts[k + 2]];
         return (px - ax) * (by - py) !== (py - ay) * (bx - px);
       });
-      const from = hit(...first), to = hit(...last);
-      const end = (i, [px, py], side) => i ? `${side}X=${Math.min(1, Math.max(0, (px - i.x) / i.s)).toFixed(3)};${side}Y=${Math.min(1, Math.max(0, (py - i.y) / i.s)).toFixed(3)};${side}Perimeter=0;` : '';
+      const from = hit(first) ?? border(first), to = hit(last) ?? border(last);
+      const share = (v, size) => Math.min(1, Math.max(0, v / size)).toFixed(3);
+      const end = (i, [px, py], side) => i ? `${side}X=${share(px - i.x, i.w ?? i.s)};${side}Y=${share(py - i.y, i.h ?? i.s)};${side}Perimeter=0;` : '';
       const arrow = (m) => (m && m !== 'none' ? 'open' : 'none');
       const style = `edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=16;html=1;endArrow=${arrow(c['marker-end'])};startArrow=${arrow(c['marker-start'])};endSize=6;startSize=6;strokeColor=${c.stroke || '#232F3E'};strokeWidth=${num(c['stroke-width'], 1)};${dash(c)}${end(from, first, 'exit')}${end(to, last, 'entry')}`;
       const pointsXml = corners.map(([px, py]) => `<mxPoint x="${px}" y="${py}"/>`).join('');
-      cells.push(`<mxCell id="edge-${++n}" value="" style="${style}" edge="1" parent="1"${from ? ` source="${ids.get(from)}"` : ''}${to ? ` target="${ids.get(to)}"` : ''}><mxGeometry relative="1" as="geometry">` +
+      cells.push(`<mxCell id="edge-${++n}" value="" style="${style}" edge="1" parent="1"${from ? ` source="${from.id ?? ids.get(from)}"` : ''}${to ? ` target="${to.id ?? ids.get(to)}"` : ''}><mxGeometry relative="1" as="geometry">` +
         `${from ? '' : `<mxPoint x="${first[0]}" y="${first[1]}" as="sourcePoint"/>`}${to ? '' : `<mxPoint x="${last[0]}" y="${last[1]}" as="targetPoint"/>`}` +
         `${pointsXml ? `<Array as="points">${pointsXml}</Array>` : ''}</mxGeometry></mxCell>`);
     }
@@ -458,17 +517,21 @@ function drawio(input, output, dark) {
   const xml = `<mxfile host="aws-icons.mjs">\n  <diagram name="${esc(title || 'Diagram')}" id="diagram-1">\n    <mxGraphModel dx="${W}" dy="${H}" grid="0" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${W}" pageHeight="${H}" math="0" shadow="0"${paper === '#FFFFFF' ? '' : ` background="${paper}"`}>\n      <root>\n        <mxCell id="0"/>\n        <mxCell id="1" parent="0"/>\n` +
     cells.map((c) => `        ${c}\n`).join('') + '      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n';
   fs.writeFileSync(output, xml);
-  const bound = cells.filter((c) => / source="icon-\d+" target="icon-\d+"/.test(c)).length;
-  console.log(`${output}: ${icons.length} icons, ${bound} connectors between icons, ${(xml.length / 1024).toFixed(1)} KB`);
+  const bound = cells.filter((c) => / source="\S+" target="\S+"/.test(c)).length;
+  console.log(`${output}: ${icons.length} icons, ${bound} bound connectors, ${(xml.length / 1024).toFixed(1)} KB`);
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
-const dark = rest.includes('--dark');
-const args = rest.filter((a) => a !== '--dark');
-if (cmd === 'fetch') console.log(await fetchIcons(args.includes('--update')).catch((e) => die(`fetch failed: ${e.message}`)));
-else if (cmd === 'find' && args.length) find(args);
-else if (cmd === 'check' && args.length === 1) check(...args);
-else if (cmd === 'embed' && args.length === 2) embed(...args, dark);
-else if (cmd === 'png' && args.length === 2) await png(...args).catch((e) => die(`png failed: ${e.message}`));
-else if (cmd === 'drawio' && args.length === 2) drawio(...args, dark);
-else die(USAGE);
+const ALLOW_IDS = process.argv.includes('--allow-ids');
+
+async function main([cmd, ...rest]) {
+  const dark = rest.includes('--dark');
+  const args = rest.filter((a) => a !== '--dark' && a !== '--allow-ids');
+  if (cmd === 'fetch') console.log(await fetchIcons(args.includes('--update')).catch((e) => die(`fetch failed: ${e.message}`)));
+  else if (cmd === 'find' && args.length) find(args);
+  else if (cmd === 'check' && args.length) check(args);
+  else if (cmd === 'embed' && args.length === 2) embed(...args, dark);
+  else if (cmd === 'png' && args.length === 2) await png(...args).catch((e) => die(`png failed: ${e.message}`));
+  else if (cmd === 'drawio' && args.length === 2) drawio(...args, dark);
+  else die(USAGE);
+}
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

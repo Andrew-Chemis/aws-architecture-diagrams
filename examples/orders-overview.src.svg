@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 944 544" width="944" height="544"
+     font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>The order system and its parts</title>
+  <desc>Customers place orders with the ordering part, which announces each one as an event; the stock part and the shipping part each take it from there.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 L7 4 L1 7" fill="none" stroke="#232F3E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 600; fill: #232F3E; }
+      .eyebrow { font-size: 10px; letter-spacing: 0.08em; fill: #5F6B7A; }
+      .name { font-size: 12px; font-weight: 600; fill: #232F3E; text-anchor: middle; }
+      .sub, .elabel { font-size: 10px; fill: #5F6B7A; text-anchor: middle; }
+      .group { font-size: 12px; fill: #232F3E; }
+      .legend { font-size: 10px; fill: #5F6B7A; }
+      .edge { fill: none; stroke: #232F3E; stroke-width: 1.2; marker-end: url(#arrow); }
+      .async { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="944" height="544" fill="#FFFFFF"/>
+
+  <text class="eyebrow" x="40" y="36">OVERVIEW</text>
+  <text class="title" x="40" y="60">The order system and its parts</text>
+
+  <!-- groups: one per part, each with a detail diagram of its own -->
+  <rect x="184" y="80" width="720" height="424" fill="none" stroke="#232F3E"/>
+  <aws-icon name="AWS-Cloud-logo_32" x="184" y="80" size="32"/>
+  <text class="group" x="224" y="100">AWS Cloud</text>
+  <rect x="208" y="208" width="336" height="168" fill="none" stroke="#7D8998" stroke-dasharray="6 4"/>
+  <text class="group" x="224" y="232">Ordering</text>
+  <rect x="664" y="120" width="216" height="168" fill="none" stroke="#7D8998" stroke-dasharray="6 4"/>
+  <text class="group" x="680" y="144">Stock</text>
+  <rect x="664" y="312" width="216" height="168" fill="none" stroke="#7D8998" stroke-dasharray="6 4"/>
+  <text class="group" x="680" y="336">Shipping</text>
+
+  <!-- edges -->
+  <path class="edge" d="M108 280 H260"/>
+  <path class="edge" d="M316 280 H436"/>
+  <path class="edge" d="M492 272 H592 Q600 272 600 264 V200 Q600 192 608 192 H740"/>
+  <path class="edge" d="M492 288 H592 Q600 288 600 296 V376 Q600 384 608 384 H740"/>
+
+  <!-- nodes: the entry of each part, named as the detail names it -->
+  <aws-icon name="Res_Users_48_Light" x="56" y="256" size="48"/>
+  <text class="name" x="80" y="324">Customers</text>
+  <aws-icon name="Arch_Amazon-API-Gateway_48" from="OrdersApi" x="264" y="256" size="48"/>
+  <text class="name" x="288" y="324">Amazon API Gateway</text>
+  <text class="sub" x="288" y="338">orders API</text>
+  <aws-icon name="Arch_Amazon-EventBridge_48" from="OrderEvents, StockRule, FulfillmentRule" x="440" y="256" size="48"/>
+  <text class="name" x="464" y="324">Amazon EventBridge</text>
+  <text class="sub" x="464" y="338">order events</text>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="OrderQueue" x="744" y="168" size="48"/>
+  <text class="name" x="768" y="236">Amazon SQS</text>
+  <text class="sub" x="768" y="250">order queue</text>
+  <aws-icon name="Arch_AWS-Step-Functions_48" from="Fulfillment" x="744" y="360" size="48"/>
+  <text class="name" x="768" y="428">AWS Step Functions</text>
+  <text class="sub" x="768" y="442">fulfillment</text>
+</svg>

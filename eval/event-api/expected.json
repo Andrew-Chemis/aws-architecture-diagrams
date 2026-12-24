@@ -1,0 +1,13 @@
+{
+  "services": { "Amazon API Gateway": 1, "AWS Lambda": 3, "Amazon DynamoDB": 1, "Amazon SNS": 1, "Amazon SQS": 2 },
+  "optional": [],
+  "connections": [
+    ["Amazon API Gateway", "AWS Lambda"],
+    ["AWS Lambda", "Amazon DynamoDB"],
+    ["AWS Lambda", "Amazon SNS"],
+    ["Amazon SNS", "Amazon SQS"],
+    ["Amazon SQS", "AWS Lambda"],
+    ["Amazon SQS", "Amazon SQS"],
+    ["Amazon SNS", "AWS Lambda"]
+  ]
+}

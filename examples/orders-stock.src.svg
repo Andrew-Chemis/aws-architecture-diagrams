@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 832 528" width="832" height="528"
+     font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Orders: how stock is reserved</title>
+  <desc>Each order event goes to a queue; a worker takes it from there and reserves stock in the table, and orders that keep failing go to a second queue.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 L7 4 L1 7" fill="none" stroke="#232F3E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 600; fill: #232F3E; }
+      .eyebrow { font-size: 10px; letter-spacing: 0.08em; fill: #5F6B7A; }
+      .name { font-size: 12px; font-weight: 600; fill: #232F3E; text-anchor: middle; }
+      .sub, .elabel { font-size: 10px; fill: #5F6B7A; text-anchor: middle; }
+      .group { font-size: 12px; fill: #232F3E; }
+      .legend { font-size: 10px; fill: #5F6B7A; }
+      .edge { fill: none; stroke: #232F3E; stroke-width: 1.2; marker-end: url(#arrow); }
+      .async { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="832" height="528" fill="#FFFFFF"/>
+
+  <text class="eyebrow" x="40" y="36">DETAIL: STOCK</text>
+  <text class="title" x="40" y="60">Orders: how stock is reserved</text>
+
+  <!-- left out: OrdersApi, Fulfillment, ShippingUpdates -->
+  <!-- groups -->
+  <rect x="40" y="80" width="752" height="384" fill="none" stroke="#232F3E"/>
+  <aws-icon name="AWS-Cloud-logo_32" x="40" y="80" size="32"/>
+  <text class="group" x="80" y="100">AWS Cloud</text>
+  <rect x="248" y="120" width="520" height="320" fill="none" stroke="#7D8998" stroke-dasharray="6 4"/>
+  <text class="group" x="264" y="144">Stock</text>
+
+  <!-- edges -->
+  <path class="edge" d="M156 208 H308"/>
+  <path class="edge" d="M364 208 H484"/>
+  <path class="edge" d="M540 208 H660"/>
+  <path class="edge async" d="M364 224 H388 Q396 224 396 232 V336 Q396 344 388 344 H364"/>
+
+  <!-- nodes: what lies outside the part stands at the edge -->
+  <aws-icon name="Arch_Amazon-EventBridge_48" from="OrderEvents, StockRule, FulfillmentRule" x="104" y="184" size="48"/>
+  <text class="name" x="128" y="252">Amazon EventBridge</text>
+  <text class="sub" x="128" y="266">order events</text>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="OrderQueue" x="312" y="184" size="48"/>
+  <text class="name" x="336" y="252">Amazon SQS</text>
+  <text class="sub" x="336" y="266">order queue</text>
+  <aws-icon name="Arch_AWS-Lambda_48" from="StockWorker" x="488" y="184" size="48"/>
+  <text class="name" x="512" y="252">AWS Lambda</text>
+  <text class="sub" x="512" y="266">stock worker</text>
+  <aws-icon name="Arch_Amazon-DynamoDB_48" from="StockTable" x="664" y="184" size="48"/>
+  <text class="name" x="688" y="252">Amazon DynamoDB</text>
+  <text class="sub" x="688" y="266">stock table</text>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="DeadLetters" x="312" y="320" size="48"/>
+  <text class="name" x="336" y="388">Amazon SQS</text>
+  <text class="sub" x="336" y="402">dead letters</text>
+
+  <!-- legend -->
+  <path class="edge" d="M40 496 H72"/>
+  <text class="legend" x="80" y="500">order</text>
+  <path class="edge async" d="M168 496 H200"/>
+  <text class="legend" x="208" y="500">failed messages</text>
+</svg>

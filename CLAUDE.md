@@ -1,13 +1,15 @@
 # CLAUDE.md
 
-AWS architecture diagrams with the official icons: one skill (`skills/aws-architecture-diagram/`), its two scripts
-(`aws-icons.mjs` draws and lints, `inventory.mjs` reads templates) and a pack file for Lede (`aws.pack.json`). See
+AWS architecture diagrams with the official icons: one skill (`skills/aws-architecture-diagram/`), its scripts
+(`aws-icons.mjs` draws and lints, `inventory.mjs` reads templates, `compare.mjs` holds a diagram against them) and a pack file for Lede (`aws.pack.json`). See
 `README.md`.
 
 ```sh
 npm test                                                            # everything; no install step
 node --test --test-name-pattern="check fails" test/helper.test.mjs  # one group of tests
-node skills/aws-architecture-diagram/scripts/aws-icons.mjs check examples/vpc-two-az.src.svg
+node skills/aws-architecture-diagram/scripts/aws-icons.mjs check examples/*.src.svg
+node scripts/names.mjs    # icon names against the local AWS package
+node eval/score.mjs event-api drawn.src.svg    # score a drawing; eval/README.md
 ```
 
 Rules:

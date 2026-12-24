@@ -7,11 +7,13 @@ in `SKILL.md` still hold; this file says what changes.
 
 A system over the budget becomes an **overview** and one **detail** per part, not one crowded sheet.
 
-- The overview has one node per part: its main service's icon, the part's name, no internals. Edges are the calls between parts.
+- The overview has one generic group per part, titled with the part's name, holding only the node or two where calls enter
+  and leave it. Edges are the calls between parts.
 - A detail shows one part in full. What it talks to outside sits at the edge of the canvas as one node each.
-- Use the same name and sublabel for a thing in every picture, and keep a part in the same column and row order. Read the
-  names of the finished sources side by side before delivering: a name in two forms reads as two things.
+- Use the same name and sublabel for a thing in every picture, and keep a part in the same column and row order. Before
+  delivering, run `check` on all the sources in one command: it fails when one thing has two names or two icons.
 - Name the files as a set (`orders-overview`, `orders-ingest`, `orders-network`) and say which question each answers.
+- In each detail, the `left out` comment names what the other pictures show.
 
 One sheet may go over the budget when its nodes repeat a pattern (the same tier in each Availability Zone, the same VPC
 in each account): count the pattern once. Past 24 icons, split anyway.

@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Takes orders, bills them and tells the customer.
+
+Globals:
+  Function: { Runtime: nodejs24.x, Handler: index.handler }
+
+Resources:
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: id, AttributeType: S }]
+      KeySchema: [{ AttributeName: id, KeyType: HASH }]
+
+  OrderPlaced:
+    Type: AWS::SNS::Topic
+
+  PlaceOrder:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/place
+      Environment:
+        Variables: { TABLE: !Ref OrdersTable, TOPIC: !Ref OrderPlaced }
+      Policies:
+        - DynamoDBWritePolicy: { TableName: !Ref OrdersTable }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt OrderPlaced.TopicName }
+      Events:
+        Post:
+          Type: HttpApi
+          Properties: { ApiId: !Ref OrdersApi, Path: /orders, Method: POST }
+
+  OrdersApi:
+    Type: AWS::Serverless::HttpApi
+
+  BillingQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt BillingFailures.Arn, maxReceiveCount: 5 }
+  BillingFailures:
+    Type: AWS::SQS::Queue
+  BillingSubscription:
+    Type: AWS::SNS::Subscription
+    Properties: { TopicArn: !Ref OrderPlaced, Protocol: sqs, Endpoint: !GetAtt BillingQueue.Arn }
+  BillingQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref BillingQueue]
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: sns.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt BillingQueue.Arn
+            Condition: { ArnEquals: { 'aws:SourceArn': !Ref OrderPlaced } }
+
+  BillOrder:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/bill
+      Events:
+        Queue:
+          Type: SQS
+          Properties: { Queue: !GetAtt BillingQueue.Arn, BatchSize: 10 }
+
+  NotifyCustomer:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/notify
+      Events:
+        Topic:
+          Type: SNS
+          Properties: { Topic: !Ref OrderPlaced }
+
+  NotifyLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${NotifyCustomer}', RetentionInDays: 30 }

@@ -53,9 +53,10 @@ Three things live here:
 | --- | --- |
 | `skills/aws-architecture-diagram/SKILL.md` | The skill: how to turn a description, a CDK app or a CloudFormation template into a readable diagram, drawn as a hand-placed SVG. |
 | `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, lints a diagram source, embeds the icons in an SVG (light or dark), renders a PNG and converts a diagram to an editable draw.io file. |
-| `skills/aws-architecture-diagram/scripts/inventory.mjs` | Lists what a CloudFormation JSON template or a `cdk.out` folder deploys: services, subnets by Availability Zone, the connections it declares, and what it left out. |
+| `skills/aws-architecture-diagram/scripts/inventory.mjs` | Lists what a CloudFormation or SAM template (JSON or YAML) or a `cdk.out` folder deploys: services, subnets by Availability Zone, security group members, the connections it declares, and what it left out. |
+| `skills/aws-architecture-diagram/scripts/compare.mjs` | Checks a diagram source against its templates and fails when they disagree, or lists what changed between two versions of a source. |
 | `skills/aws-architecture-diagram/reference/` | Read only when needed: `complex.md` for VPC, multi-account and event-driven layouts, `lede.md` for Lede pages. |
-| `examples/` | Diagram sources that hold no icon data: a small website, a VPC across two Availability Zones, a hub-and-spoke network across accounts, an event-driven flow with numbered steps, and two Lede pages. |
+| `examples/` | Diagram sources that hold no icon data: a small website, a VPC across two Availability Zones, a hub-and-spoke network across accounts, an event-driven flow with numbered steps and its template, the same system as an overview and a detail, and two Lede pages. |
 | `skills/aws-architecture-diagram/aws.pack.json` | The Lede pack: teaches [Lede](https://github.com/lede-lang/lede) the `aws-` node kinds and the AWS group kinds. |
 
 This repository holds no icon. AWS allows the icons in architecture diagrams and gives no licence to redistribute
@@ -105,18 +106,28 @@ has the full comparison. This is an independent project, not endorsed by AWS.
 `~/.cache/aws-architecture-icons/<release>/`. Later runs use that copy and touch no network. `AWS_ICONS_DIR` names
 a copy elsewhere, `AWS_ICONS_ZIP` a zip you downloaded by hand, and `fetch --update` looks for a newer release.
 
-The linter and the inventory also work on their own, with no icons and no agent, for example in CI:
+The linter, the inventory and the comparison also work on their own, with no icons and no agent. In CI, the last one
+fails the build when the diagram no longer matches what you deploy:
 
 ```sh
 node skills/aws-architecture-diagram/scripts/aws-icons.mjs check docs/architecture.src.svg
 node skills/aws-architecture-diagram/scripts/inventory.mjs cdk.out
+node skills/aws-architecture-diagram/scripts/compare.mjs docs/architecture.src.svg cdk.out
 ```
+
+`compare.mjs` ties an icon to its resources through `from="Orders, OrdersReplica"` on the placeholder, using the names the
+inventory prints. What a diagram leaves out on purpose goes in a comment in the source:
+`<!-- left out: AuditLog, Worker -> Metrics -->`.
 
 ## Develop
 
 ```sh
-npm test          # node --test: the pack, the lint, the draw.io export, the inventory, the examples, the release script
+npm test          # node --test: the pack, the lint, the draw.io export, the inventory, the comparison, the examples, the release script
+node scripts/names.mjs   # every icon name used here still exists in AWS's package; needs the local icons
 ```
+
+`eval/` holds three requests with their expected services and connections, and a script that scores a drawn source
+against them. `.github/workflows/icons.yml` runs the name check every week, since AWS renames icons between releases.
 
 No dependencies. Commits are Conventional Commits. Every push to `main` that changes something releases the next
 patch version (`.github/workflows/release.yml`); a `chore(minor):` commit asks for a minor. Versions are tags only:

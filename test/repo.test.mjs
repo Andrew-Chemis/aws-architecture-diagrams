@@ -29,7 +29,7 @@ test('SKILL.md carries no copy of its files, and every file it names is beside i
   const skill = fs.readFileSync(new URL(`${dir}SKILL.md`, root), 'utf8');
   assert.ok(!/^## (Helper script|Pack file)$/m.test(skill));
   assert.ok(!skill.includes('#!/usr/bin/env node'));
-  for (const file of ['scripts/aws-icons.mjs', 'scripts/inventory.mjs', 'reference/lede.md', 'reference/complex.md']) {
+  for (const file of ['scripts/aws-icons.mjs', 'scripts/inventory.mjs', 'scripts/compare.mjs', 'reference/lede.md', 'reference/complex.md']) {
     assert.ok(skill.includes(file.split('/').pop()), file);
     assert.ok(fs.existsSync(new URL(dir + file, root)), file);
   }

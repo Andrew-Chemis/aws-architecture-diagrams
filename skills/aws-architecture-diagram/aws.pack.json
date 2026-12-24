@@ -30,7 +30,8 @@
     "igw": "internet-gateway",
     "vgw": "vpn-gateway",
     "vpce": "endpoints",
-    "tgw": "transit-gateway"
+    "tgw": "transit-gateway",
+    "msk": "managed-streaming-for-apache-kafka"
   },
   "groups": {
     "aws-cloud": { "stroke": "fg", "dash": "none", "icon": "AWS-Cloud-logo_32" },

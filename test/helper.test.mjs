@@ -180,11 +180,44 @@ test('only gateways and endpoints may sit on a border, and only on that of a VPC
   assert.match(variant('nat', on('Res_Amazon-VPC_NAT-Gateway_48', '#8C4FFF')).stderr, /crosses the border/);
 });
 
-test('notes: an account ID in the description, a faint label, a long edge label', () => {
-  const r = variant('notes', (s) => s.replace('Lambda writes', 'Account 123456789012 writes').replace('.sub, .elabel { font-size: 10px; fill: #5F6B7A', '.sub, .elabel { font-size: 10px; fill: #DDDDDD'));
+test('notes: a faint label', () => {
+  const r = variant('notes', (s) => s.replace('.sub, .elabel { font-size: 10px; fill: #5F6B7A', '.sub, .elabel { font-size: 10px; fill: #DDDDDD'));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /the <desc> shows an account ID/);
   assert.match(r.stderr, /"collector" .* is hard to read/);
+});
+
+test('an account ID stops the build unless it was asked for, and a secret always does', () => {
+  const id = (s) => s.replace('Lambda writes', 'Account 123456789012 writes');
+  assert.match(variant('id', id).stderr, /the <desc> shows an account ID/);
+  const r = cli('check', '--allow-ids', path.join(tmp, 'id.src.svg'));
+  assert.equal(r.status, 0, r.stderr);
+  // Joined here so that no scanner takes this file for a leak.
+  for (const [i, secret] of [`AKIA${'ABCDEFGHIJKLMNOP'}`, `ghp_${'a1'.repeat(18)}`, 'password=correcthorse', 'postgres://app:hunter22@db/orders', `-----BEGIN ${'RSA PRIVATE KEY'}`].entries())
+    assert.match(variant(`secret${i}`, (s) => s.replace('Lambda writes', `${secret} writes`)).stderr, /looks like a secret/, secret);
+  assert.equal(variant('words', (s) => s.replace('Lambda writes', 'The secret rotation Lambda writes')).status, 0);
+});
+
+test('a mask cuts the line behind its own label and no other', () => {
+  const mask = (x, y, w) => (s) => s.replace('<text class="elabel"', `<rect x="${x}" y="${y}" width="${w}" height="12" fill="#FFFFFF"/>\n  <text class="elabel"`);
+  assert.match(variant('mask-edge', mask(664, 380, 16)).stderr, /the mask at 664,380 cuts edge/);
+  assert.match(variant('mask-border', mask(880, 300, 20)).stderr, /the mask at 880,300 cuts the border/);
+});
+
+test('drawio binds an edge that ends at a group to the group', () => {
+  const f = path.join(tmp, 'to-group.src.svg'), o = path.join(tmp, 'to-group.drawio');
+  fs.writeFileSync(f, source.replace('<aws-icon name="Arch_AWS-Lambda_48"', '<path class="edge" d="M448 520 H500"/>\n  <aws-icon name="Arch_AWS-Lambda_48"').replace('</svg>', '  <aws-icon name="Arch_AWS-Lambda_48" x="396" y="496" size="48"/>\n  <text class="name" x="420" y="564">AWS Lambda</text>\n</svg>'));
+  const r = cli('drawio', f, o);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(o, 'utf8'), /source="icon-\d+" target="group-\d+"/);
+});
+
+test('several sources: one thing keeps one name and one icon', () => {
+  const write = (name, change) => { const f = path.join(tmp, `${name}.src.svg`); fs.writeFileSync(f, change(source.replace('<aws-icon name="Arch_AWS-Lambda_48"', '<aws-icon name="Arch_AWS-Lambda_48" from="Collector"'))); return f; };
+  const a = write('set-a', (s) => s), b = write('set-b', (s) => s.replace('>collector<', '>event collector<'));
+  assert.equal(cli('check', a, write('set-c', (s) => s)).status, 0);
+  const r = cli('check', a, b);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /"AWS Lambda, collector" in .*set-a.* is "AWS Lambda, event collector" in .*set-b/);
 });
 
 test('drawio refuses a faulty source and lets nothing out of a style value or a label', () => {

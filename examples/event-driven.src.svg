@@ -59,28 +59,28 @@
   <!-- nodes -->
   <aws-icon name="Res_Users_48_Light" x="56" y="168" size="48"/>
   <text class="name" x="80" y="236">Customers</text>
-  <aws-icon name="Arch_Amazon-API-Gateway_48" x="264" y="168" size="48"/>
+  <aws-icon name="Arch_Amazon-API-Gateway_48" from="OrdersApi" x="264" y="168" size="48"/>
   <text class="name" x="288" y="236">Amazon API Gateway</text>
   <text class="sub" x="288" y="250">orders API</text>
-  <aws-icon name="Arch_Amazon-EventBridge_48" x="440" y="168" size="48"/>
+  <aws-icon name="Arch_Amazon-EventBridge_48" from="OrderEvents, StockRule, FulfillmentRule" x="440" y="168" size="48"/>
   <text class="name" x="464" y="236">Amazon EventBridge</text>
   <text class="sub" x="464" y="250">order events</text>
-  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" x="616" y="168" size="48"/>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="OrderQueue" x="616" y="168" size="48"/>
   <text class="name" x="640" y="236">Amazon SQS</text>
   <text class="sub" x="640" y="250">order queue</text>
-  <aws-icon name="Arch_AWS-Lambda_48" x="792" y="168" size="48"/>
+  <aws-icon name="Arch_AWS-Lambda_48" from="StockWorker" x="792" y="168" size="48"/>
   <text class="name" x="816" y="236">AWS Lambda</text>
   <text class="sub" x="816" y="250">stock worker</text>
-  <aws-icon name="Arch_Amazon-DynamoDB_48" x="968" y="168" size="48"/>
+  <aws-icon name="Arch_Amazon-DynamoDB_48" from="StockTable" x="968" y="168" size="48"/>
   <text class="name" x="992" y="236">Amazon DynamoDB</text>
   <text class="sub" x="992" y="250">stock table</text>
-  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" x="616" y="304" size="48"/>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="DeadLetters" x="616" y="304" size="48"/>
   <text class="name" x="640" y="372">Amazon SQS</text>
   <text class="sub" x="640" y="386">dead letters</text>
-  <aws-icon name="Arch_AWS-Step-Functions_48" x="616" y="440" size="48"/>
+  <aws-icon name="Arch_AWS-Step-Functions_48" from="Fulfillment" x="616" y="440" size="48"/>
   <text class="name" x="640" y="508">AWS Step Functions</text>
   <text class="sub" x="640" y="522">fulfillment</text>
-  <aws-icon name="Arch_Amazon-Simple-Notification-Service_48" x="792" y="440" size="48"/>
+  <aws-icon name="Arch_Amazon-Simple-Notification-Service_48" from="ShippingUpdates" x="792" y="440" size="48"/>
   <text class="name" x="816" y="508">Amazon SNS</text>
   <text class="sub" x="816" y="522">shipping updates</text>
 

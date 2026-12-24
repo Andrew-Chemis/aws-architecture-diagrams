@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const { parseYaml } = await import('../skills/aws-architecture-diagram/scripts/yaml.mjs');
 const script = new URL('../skills/aws-architecture-diagram/scripts/inventory.mjs', import.meta.url).pathname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-inventory-'));
 const run = (...args) => spawnSync('node', [script, ...args], { encoding: 'utf8' });
@@ -100,9 +101,61 @@ test("a stranger's template cannot forge a line, print an account number or cras
   assert.match(r.stdout, /not classified, decide yourself: constructor 1/);
 });
 
-test('input that is not a JSON template fails and says what to do', () => {
-  fs.writeFileSync(path.join(tmp, 't.yaml'), 'Resources:\n  A: {}\n');
-  assert.match(run(path.join(tmp, 't.yaml')).stderr, /Read YAML templates and Terraform yourself/);
+test('a YAML template reads like its JSON form, short tags included', () => {
+  fs.writeFileSync(path.join(tmp, 't.yaml'), `Resources:
+  Queue: { Type: AWS::SQS::Queue } # a comment
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Role: !GetAtt Role.Arn
+      Code:
+        ZipFile: |
+          // Resources: not a key
+          exports.handler = () => {};
+  Role:
+    Type: 'AWS::IAM::Role'
+    Properties:
+      Policies:
+      - PolicyName: "send"
+        PolicyDocument:
+          Statement:
+          - Effect: Allow
+            Action: [sqs:SendMessage]
+            Resource: !Sub '\${Queue.Arn}'
+`);
+  const r = run(path.join(tmp, 't.yaml'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Fn -> Queue \(sends\)/);
+});
+
+test('YAML beyond the subset is refused by line, never misread', () => {
+  for (const [text, line] of [['Resources:\n  A: &x\n    Type: B\n  C: *x\n', 2], ['Resources:\n\tA: 1\n', 2], ['Resources:\n  A: 1\n  A: 2\n', 3]])
+    assert.throws(() => parseYaml(text), new RegExp(`line ${line}`), text);
+  assert.deepEqual(parseYaml("a: 'it''s'\nb: >-\n  one\n  two\n\n  three\nc: [1, 'x', {d: !Ref E}]\nf: 2010-09-09\ng: 'no'\n"),
+    { a: "it's", b: 'one two\nthree', c: [1, 'x', { d: { Ref: 'E' } }], f: '2010-09-09', g: 'no' });
+});
+
+test('security groups: who is in one, and which rule lets one connect to another', () => {
+  write('sg.json', {
+    AppSg: { Type: 'AWS::EC2::SecurityGroup' },
+    DbSg: { Type: 'AWS::EC2::SecurityGroup', Properties: { SecurityGroupIngress: [{ FromPort: 5432, ToPort: 5432, IpProtocol: 'tcp', SourceSecurityGroupId: get('AppSg', 'GroupId') }] } },
+    App: { Type: 'AWS::Lambda::Function', Properties: { VpcConfig: { SecurityGroupIds: [get('AppSg', 'GroupId')] } } },
+    Db: { Type: 'AWS::RDS::DBInstance', Properties: { VPCSecurityGroups: [get('DbSg', 'GroupId')] } },
+  });
+  const { stdout } = run(path.join(tmp, 'sg.json'));
+  assert.match(stdout, /AppSg is on App/);
+  assert.match(stdout, /App -> Db \(may connect on 5432\)/);
+});
+
+test('a link no rule names is reported, not dropped', () => {
+  write('odd.json', { Topic: { Type: 'AWS::SNS::Topic' }, Job: { Type: 'AWS::Glue::Job', Properties: { NotificationProperty: { Topic: { Ref: 'Topic' } } } } });
+  const { stdout } = run(path.join(tmp, 'odd.json'));
+  assert.match(stdout, /unread[^\n]*\n\s+Job[^\n]*Topic/);
+});
+
+test('input that is not a template fails and says what to do', () => {
+  fs.writeFileSync(path.join(tmp, 'bad.yaml'), 'Resources:\n  A: *nope\n');
+  assert.match(run(path.join(tmp, 'bad.yaml')).stderr, /cannot read it as a template \(.*line 2.*Read this file yourself/);
   assert.match(run(path.join(tmp, 'missing')).stderr, /no such file/);
   assert.equal(run().status, 1);
 });

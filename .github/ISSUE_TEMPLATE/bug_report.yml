@@ -16,6 +16,7 @@ body:
         - The skill (SKILL.md, the diagram it drew)
         - aws-icons.mjs (fetch, find, check, embed, PNG, draw.io)
         - inventory.mjs (reading a template)
+        - compare.mjs (a diagram against its template)
         - The Lede pack (aws.pack.json)
         - Release files or the plugin install
     validations:
