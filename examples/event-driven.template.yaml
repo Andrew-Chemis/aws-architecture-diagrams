@@ -1,0 +1,147 @@
+# The template behind event-driven.src.svg. Compare them with:
+#   node skills/aws-architecture-diagram/scripts/compare.mjs examples/event-driven.src.svg examples/event-driven.template.yaml
+AWSTemplateFormatVersion: '2010-09-09'
+Description: An order API that hands each order to stock and fulfillment through events.
+
+Resources:
+  OrdersApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: { Name: orders, ProtocolType: HTTP }
+  PutOrder: # the API puts the event on the bus itself, with no function in between
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref OrdersApi
+      IntegrationType: AWS_PROXY
+      IntegrationSubtype: EventBridge-PutEvents
+      PayloadFormatVersion: '1.0'
+      CredentialsArn: !GetAtt ApiRole.Arn
+      RequestParameters:
+        EventBusName: !Ref OrderEvents
+        Source: orders
+        DetailType: OrderPlaced
+        Detail: $request.body
+  Route:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref OrdersApi
+      RouteKey: POST /orders
+      Target: !Sub integrations/${PutOrder}
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties: { ApiId: !Ref OrdersApi, StageName: $default, AutoDeploy: true }
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - { Effect: Allow, Action: 'sts:AssumeRole', Principal: { Service: apigateway.amazonaws.com } }
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: ['events:PutEvents'], Resource: !GetAtt OrderEvents.Arn }
+
+  OrderEvents:
+    Type: AWS::Events::EventBus
+    Properties: { Name: orders }
+  StockRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventBusName: !Ref OrderEvents
+      EventPattern: { detail-type: [OrderPlaced] }
+      Targets:
+        - Id: queue
+          Arn: !GetAtt OrderQueue.Arn
+  FulfillmentRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventBusName: !Ref OrderEvents
+      EventPattern: { detail-type: [OrderPlaced] }
+      Targets:
+        - Id: workflow
+          Arn: !Ref Fulfillment
+          RoleArn: !GetAtt RuleRole.Arn
+  RuleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - { Effect: Allow, Action: 'sts:AssumeRole', Principal: { Service: events.amazonaws.com } }
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: ['states:StartExecution'], Resource: !Ref Fulfillment }
+
+  OrderQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt DeadLetters.Arn, maxReceiveCount: 3 }
+  DeadLetters:
+    Type: AWS::SQS::Queue
+  OrderQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref OrderQueue]
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt OrderQueue.Arn
+            Condition: { ArnEquals: { 'aws:SourceArn': !GetAtt StockRule.Arn } }
+
+  StockWorker:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs24.x
+      Handler: index.handler
+      Role: !GetAtt WorkerRole.Arn
+      Environment: { Variables: { TABLE: !Ref StockTable } }
+      Code:
+        ZipFile: |
+          // Reserves stock for each order in the batch.
+          exports.handler = async (event) => ({ batchItemFailures: [] });
+  FromQueue:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties: { EventSourceArn: !GetAtt OrderQueue.Arn, FunctionName: !Ref StockWorker }
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - { Effect: Allow, Action: 'sts:AssumeRole', Principal: { Service: lambda.amazonaws.com } }
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: ['dynamodb:UpdateItem'], Resource: !GetAtt StockTable.Arn }
+              - { Effect: Allow, Action: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes'], Resource: !GetAtt OrderQueue.Arn }
+  StockTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: sku, AttributeType: S }]
+      KeySchema: [{ AttributeName: sku, KeyType: HASH }]
+
+  Fulfillment:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      RoleArn: !GetAtt FulfillmentRole.Arn
+      DefinitionSubstitutions: { Topic: !Ref ShippingUpdates }
+      DefinitionString: >-
+        {"StartAt":"Announce","States":{"Announce":{"Type":"Task","Resource":"arn:aws:states:::sns:publish",
+        "Parameters":{"TopicArn":"${Topic}","Message.$":"$.detail"},"End":true}}}
+  FulfillmentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - { Effect: Allow, Action: 'sts:AssumeRole', Principal: { Service: states.amazonaws.com } }
+      Policies:
+        - PolicyName: access
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: ['sns:Publish'], Resource: !Ref ShippingUpdates }
+  ShippingUpdates:
+    Type: AWS::SNS::Topic

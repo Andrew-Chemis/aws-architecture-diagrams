@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 1128 680" width="1128" height="680"
+     font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>What happens when an order is placed</title>
+  <desc>A customer places an order through Amazon API Gateway; Amazon EventBridge sends it to a queue that a worker drains into Amazon DynamoDB, and starts an AWS Step Functions workflow that announces the shipment.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 L7 4 L1 7" fill="none" stroke="#232F3E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 600; fill: #232F3E; }
+      .eyebrow { font-size: 10px; letter-spacing: 0.08em; fill: #5F6B7A; }
+      .name { font-size: 12px; font-weight: 600; fill: #232F3E; text-anchor: middle; }
+      .sub, .elabel { font-size: 10px; fill: #5F6B7A; text-anchor: middle; }
+      .group { font-size: 12px; fill: #232F3E; }
+      .legend { font-size: 10px; fill: #5F6B7A; }
+      .edge { fill: none; stroke: #232F3E; stroke-width: 1.2; marker-end: url(#arrow); }
+      .async { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="1128" height="680" fill="#FFFFFF"/>
+
+  <text class="eyebrow" x="40" y="36">EVENT FLOW</text>
+  <text class="title" x="40" y="60">What happens when an order is placed</text>
+
+  <!-- groups -->
+  <rect x="184" y="80" width="904" height="488" fill="none" stroke="#232F3E"/>
+  <aws-icon name="AWS-Cloud-logo_32" x="184" y="80" size="32"/>
+  <text class="group" x="224" y="100">AWS Cloud</text>
+  <rect x="208" y="120" width="856" height="424" fill="none" stroke="#00A4A6" stroke-dasharray="3 3"/>
+  <aws-icon name="Region_32" x="208" y="120" size="32"/>
+  <text class="group" x="248" y="140">us-west-2</text>
+
+  <!-- edges -->
+  <path class="edge" d="M108 192 H260"/>
+  <path class="edge" d="M316 192 H436"/>
+  <path class="edge" d="M492 192 H612"/>
+  <path class="edge" d="M668 192 H788"/>
+  <path class="edge" d="M844 192 H964"/>
+  <path class="edge" d="M492 208 H532 Q540 208 540 216 V456 Q540 464 548 464 H612"/>
+  <path class="edge" d="M668 464 H788"/>
+  <path class="edge async" d="M668 208 H692 Q700 208 700 216 V320 Q700 328 692 328 H668"/>
+
+  <!-- step numbers -->
+  <circle cx="144" cy="192" r="8" fill="#232F3E"/>
+  <text x="144" y="195" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">1</text>
+  <circle cx="376" cy="192" r="8" fill="#232F3E"/>
+  <text x="376" y="195" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">2</text>
+  <circle cx="576" cy="192" r="8" fill="#232F3E"/>
+  <text x="576" y="195" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">3</text>
+  <circle cx="744" cy="192" r="8" fill="#232F3E"/>
+  <text x="744" y="195" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">4</text>
+  <circle cx="904" cy="192" r="8" fill="#232F3E"/>
+  <text x="904" y="195" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">5</text>
+  <circle cx="540" cy="328" r="8" fill="#232F3E"/>
+  <text x="540" y="331" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">6</text>
+  <circle cx="728" cy="464" r="8" fill="#232F3E"/>
+  <text x="728" y="467" font-size="10" font-weight="600" text-anchor="middle" fill="#FFFFFF">7</text>
+
+  <!-- nodes -->
+  <aws-icon name="Res_Users_48_Light" x="56" y="168" size="48"/>
+  <text class="name" x="80" y="236">Customers</text>
+  <aws-icon name="Arch_Amazon-API-Gateway_48" from="OrdersApi" x="264" y="168" size="48"/>
+  <text class="name" x="288" y="236">Amazon API Gateway</text>
+  <text class="sub" x="288" y="250">orders API</text>
+  <aws-icon name="Arch_Amazon-EventBridge_48" from="OrderEvents, StockRule, FulfillmentRule" x="440" y="168" size="48"/>
+  <text class="name" x="464" y="236">Amazon EventBridge</text>
+  <text class="sub" x="464" y="250">order events</text>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="OrderQueue" x="616" y="168" size="48"/>
+  <text class="name" x="640" y="236">Amazon SQS</text>
+  <text class="sub" x="640" y="250">order queue</text>
+  <aws-icon name="Arch_AWS-Lambda_48" from="StockWorker" x="792" y="168" size="48"/>
+  <text class="name" x="816" y="236">AWS Lambda</text>
+  <text class="sub" x="816" y="250">stock worker</text>
+  <aws-icon name="Arch_Amazon-DynamoDB_48" from="StockTable" x="968" y="168" size="48"/>
+  <text class="name" x="992" y="236">Amazon DynamoDB</text>
+  <text class="sub" x="992" y="250">stock table</text>
+  <aws-icon name="Arch_Amazon-Simple-Queue-Service_48" from="DeadLetters" x="616" y="304" size="48"/>
+  <text class="name" x="640" y="372">Amazon SQS</text>
+  <text class="sub" x="640" y="386">dead letters</text>
+  <aws-icon name="Arch_AWS-Step-Functions_48" from="Fulfillment" x="616" y="440" size="48"/>
+  <text class="name" x="640" y="508">AWS Step Functions</text>
+  <text class="sub" x="640" y="522">fulfillment</text>
+  <aws-icon name="Arch_Amazon-Simple-Notification-Service_48" from="ShippingUpdates" x="792" y="440" size="48"/>
+  <text class="name" x="816" y="508">Amazon SNS</text>
+  <text class="sub" x="816" y="522">shipping updates</text>
+
+  <!-- steps and legend -->
+  <text class="legend" x="184" y="604">1  A customer places an order.</text>
+  <text class="legend" x="184" y="620">2  The API puts an order event on the bus.</text>
+  <text class="legend" x="184" y="636">3  A rule sends the event to the queue.</text>
+  <text class="legend" x="184" y="652">4  The worker takes orders from the queue.</text>
+  <text class="legend" x="504" y="604">5  The worker reserves stock.</text>
+  <text class="legend" x="504" y="620">6  A second rule starts fulfillment.</text>
+  <text class="legend" x="504" y="636">7  Fulfillment announces the shipment.</text>
+  <path class="edge" d="M824 600 H856"/>
+  <text class="legend" x="864" y="604">event</text>
+  <path class="edge async" d="M824 620 H856"/>
+  <text class="legend" x="864" y="624">failed messages</text>
+</svg>

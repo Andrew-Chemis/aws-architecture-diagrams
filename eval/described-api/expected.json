@@ -1,0 +1,12 @@
+{
+  "services": { "Amazon CloudFront": 1, "Amazon S3": 2, "Amazon API Gateway": 1, "Amazon Cognito": 1, "AWS Lambda": 2, "Amazon DynamoDB": 1 },
+  "optional": [],
+  "connections": [
+    ["Amazon CloudFront", "Amazon S3"],
+    ["Amazon CloudFront", "Amazon API Gateway"],
+    ["Amazon API Gateway", "Amazon Cognito"],
+    ["Amazon API Gateway", "AWS Lambda"],
+    ["AWS Lambda", "Amazon DynamoDB"],
+    ["Amazon S3", "AWS Lambda"]
+  ]
+}

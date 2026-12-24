@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 960 944" width="960" height="944" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Three-tier service across two Availability Zones</title>
+  <desc>Visitors reach a load balancer through the internet gateway. It sends requests to Amazon ECS tasks in two Availability Zones, which use an Amazon Aurora writer and reader. Outbound calls leave through a NAT gateway in each zone.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1 L7 4 L1 7" fill="none" stroke="#232F3E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 600; fill: #232F3E; }
+      .eyebrow { font-size: 10px; letter-spacing: 0.08em; fill: #5F6B7A; }
+      .name { font-size: 12px; font-weight: 600; fill: #232F3E; text-anchor: middle; }
+      .sub, .elabel { font-size: 10px; fill: #5F6B7A; text-anchor: middle; }
+      .group { font-size: 12px; fill: #232F3E; }
+      .legend { font-size: 10px; fill: #5F6B7A; }
+      .edge { fill: none; stroke: #232F3E; stroke-width: 1.2; marker-end: url(#arrow); }
+      .async { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect width="960" height="944" fill="#FFFFFF"/>
+
+  <text class="eyebrow" x="40" y="36">NETWORK</text>
+  <text class="title" x="40" y="60">Three-tier service across two Availability Zones</text>
+
+  <!-- groups: outermost first -->
+  <rect x="136" y="80" width="784" height="792" fill="none" stroke="#232F3E"/>
+  <aws-icon name="AWS-Cloud-logo_32" x="136" y="80" size="32"/>
+  <text class="group" x="176" y="100">AWS Cloud</text>
+  <rect x="152" y="120" width="752" height="736" fill="none" stroke="#00A4A6" stroke-dasharray="3 3"/>
+  <aws-icon name="Region_32" x="152" y="120" size="32"/>
+  <text class="group" x="192" y="140">us-west-2</text>
+  <rect x="216" y="160" width="672" height="680" fill="none" stroke="#8C4FFF"/>
+  <aws-icon name="Virtual-private-cloud-VPC_32" x="216" y="160" size="32"/>
+  <text class="group" x="256" y="180">VPC</text>
+  <rect x="240" y="312" width="304" height="512" fill="none" stroke="#00A4A6" stroke-dasharray="6 4"/>
+  <text class="group" x="392" y="332" text-anchor="middle">Availability Zone A</text>
+  <rect x="256" y="344" width="272" height="144" fill="none" stroke="#7AA116"/>
+  <aws-icon name="Public-subnet_32" x="256" y="344" size="32"/>
+  <text class="group" x="296" y="364">Public subnet</text>
+  <rect x="256" y="504" width="272" height="144" fill="none" stroke="#00A4A6"/>
+  <aws-icon name="Private-subnet_32" x="256" y="504" size="32"/>
+  <text class="group" x="296" y="524">Private subnet</text>
+  <rect x="256" y="664" width="272" height="144" fill="none" stroke="#00A4A6"/>
+  <aws-icon name="Private-subnet_32" x="256" y="664" size="32"/>
+  <text class="group" x="296" y="684">Private subnet</text>
+  <rect x="560" y="312" width="304" height="512" fill="none" stroke="#00A4A6" stroke-dasharray="6 4"/>
+  <text class="group" x="712" y="332" text-anchor="middle">Availability Zone B</text>
+  <rect x="576" y="344" width="272" height="144" fill="none" stroke="#7AA116"/>
+  <aws-icon name="Public-subnet_32" x="576" y="344" size="32"/>
+  <text class="group" x="616" y="364">Public subnet</text>
+  <rect x="576" y="504" width="272" height="144" fill="none" stroke="#00A4A6"/>
+  <aws-icon name="Private-subnet_32" x="576" y="504" size="32"/>
+  <text class="group" x="616" y="524">Private subnet</text>
+  <rect x="576" y="664" width="272" height="144" fill="none" stroke="#00A4A6"/>
+  <aws-icon name="Private-subnet_32" x="576" y="664" size="32"/>
+  <text class="group" x="616" y="684">Private subnet</text>
+
+  <!-- edges: drawn before nodes -->
+  <path class="edge" d="M108 232 H188"/>
+  <path class="edge" d="M244 232 H316"/>
+  <path class="edge" d="M372 240 H464 Q472 240 472 248 V560 Q472 568 464 568 H420"/>
+  <path class="edge" d="M372 224 H784 Q792 224 792 232 V560 Q792 568 784 568 H740"/>
+  <path class="edge async" d="M420 552 H440 Q448 552 448 544 V416 Q448 408 440 408 H420"/>
+  <path class="edge" d="M420 584 H440 Q448 584 448 592 V720 Q448 728 440 728 H420"/>
+  <path class="edge async" d="M740 552 H760 Q768 552 768 544 V416 Q768 408 760 408 H740"/>
+  <path class="edge" d="M740 584 H760 Q768 584 768 592 V720 Q768 728 760 728 H740"/>
+
+  <!-- nodes; the mask keeps the VPC border out of the gateway and its name -->
+  <aws-icon name="Res_Users_48_Light" x="56" y="208" size="48"/>
+  <text class="name" x="80" y="276">Visitors</text>
+  <rect x="212" y="208" width="8" height="72" fill="#FFFFFF"/>
+  <aws-icon name="Res_Amazon-VPC_Internet-Gateway_48" x="192" y="208" size="48"/>
+  <text class="name" x="216" y="276">Internet gateway</text>
+  <aws-icon name="Arch_Elastic-Load-Balancing_48" x="320" y="208" size="48"/>
+  <text class="name" x="344" y="276">Elastic Load Balancing</text>
+  <text class="sub" x="344" y="290">HTTPS listener</text>
+  <aws-icon name="Res_Amazon-VPC_NAT-Gateway_48" x="368" y="384" size="48"/>
+  <text class="name" x="392" y="452">NAT gateway</text>
+  <aws-icon name="Arch_Amazon-Elastic-Container-Service_48" x="368" y="544" size="48"/>
+  <text class="name" x="392" y="612">Amazon ECS</text>
+  <text class="sub" x="392" y="626">web tasks</text>
+  <aws-icon name="Arch_Amazon-Aurora_48" x="368" y="704" size="48"/>
+  <text class="name" x="392" y="772">Amazon Aurora</text>
+  <text class="sub" x="392" y="786">writer</text>
+  <aws-icon name="Res_Amazon-VPC_NAT-Gateway_48" x="688" y="384" size="48"/>
+  <text class="name" x="712" y="452">NAT gateway</text>
+  <aws-icon name="Arch_Amazon-Elastic-Container-Service_48" x="688" y="544" size="48"/>
+  <text class="name" x="712" y="612">Amazon ECS</text>
+  <text class="sub" x="712" y="626">web tasks</text>
+  <aws-icon name="Arch_Amazon-Aurora_48" x="688" y="704" size="48"/>
+  <text class="name" x="712" y="772">Amazon Aurora</text>
+  <text class="sub" x="712" y="786">reader</text>
+
+  <!-- legend strip -->
+  <path class="edge" d="M40 908 H72"/>
+  <text class="legend" x="80" y="912">request path</text>
+  <path class="edge async" d="M176 908 H208"/>
+  <text class="legend" x="216" y="912">outbound calls</text>
+</svg>
