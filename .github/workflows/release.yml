@@ -1,8 +1,11 @@
 name: release
 
-# Tags the next version and publishes a GitHub release for every push to main that landed a commit since the last tag.
-# The version is the tag: every commit type is a patch, a `chore(minor):` commit asks for a minor, the first release is v0.1.0
-# (scripts/release.mjs). Nothing is committed back, so the default token is enough and no ruleset bypass is needed.
+# semantic-release (.releaserc.json) runs on every push to main: it picks the next version from the commits since the last tag,
+# writes the notes into CHANGELOG.md, commits that to main, tags it and publishes the GitHub release with the same notes.
+# Every commit type is a patch and a `chore(minor):` commit asks for a minor.
+#
+# The changelog commit is pushed with a GitHub App token, because the ruleset on main requires a pull request and the app is its
+# bypass actor. Repository secrets: SEMANTIC_RELEASE_APP_ID and SEMANTIC_RELEASE_PRIVATE_KEY. The app needs Contents: write only.
 #
 # Each release carries aws.pack.json (for `lede build --pack`) and aws-architecture-diagram-skill.zip (the skill folder as
 # Claude.ai uploads it). Neither holds an icon.
@@ -23,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,17 +36,26 @@ jobs:
         with:
           node-version: 24
       - run: node --test "test/*.test.mjs"
-      - name: Pick the version
-        id: version
-        run: echo "next=$(node scripts/release.mjs next)" >> "$GITHUB_OUTPUT"
-      - name: Build the release files
-        if: steps.version.outputs.next != ''
-        run: node scripts/release.mjs assets
-      - name: Tag and publish
-        if: steps.version.outputs.next != ''
+      - name: Require a 0.x baseline tag
+        run: |
+          if ! git tag --merged HEAD --list 'v0.*' | grep -q .; then
+            echo "::error::no v0.* tag reachable from main: semantic-release would release 1.0.0."
+            exit 1
+          fi
+      # The one place with dependencies: they are locked here, run only in this workflow, and install no scripts.
+      - run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.SEMANTIC_RELEASE_APP_ID }}
+          private-key: ${{ secrets.SEMANTIC_RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Run semantic-release
         env:
-          GH_TOKEN: ${{ github.token }}
-          NEXT: ${{ steps.version.outputs.next }}
-        run: >
-          gh release create "$NEXT" dist/aws.pack.json dist/aws-architecture-diagram-skill.zip
-          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NEXT" --generate-notes
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: .github/release/node_modules/.bin/semantic-release

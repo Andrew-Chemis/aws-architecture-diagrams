@@ -1,0 +1,14 @@
+{
+  "name": "release-tooling",
+  "private": true,
+  "description": "semantic-release for .github/workflows/release.yml. Nothing in the skill or its tests uses it.",
+  "devDependencies": {
+    "@semantic-release/changelog": "^6.0.3",
+    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/git": "^10.0.1",
+    "@semantic-release/github": "^11.0.6",
+    "conventional-changelog-conventionalcommits": "^9.3.1",
+    "semantic-release": "^25.0.9",
+    "semantic-release-unsquash": "^0.4.0"
+  }
+}
