@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { latest, nextVersion } from '../scripts/release.mjs';
 
 const root = new URL('../', import.meta.url);
 const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -41,12 +40,9 @@ test('SKILL.md has the front matter a skill needs', () => {
   assert.match(skill, /^---\nname: aws-architecture-diagram\ndescription: .{20,1024}\n---\n/);
 });
 
-test('versions: first release, patch by default, minor on request, nothing when nothing landed', () => {
-  assert.equal(nextVersion(null, []), 'v0.1.0');
-  assert.equal(nextVersion('v0.1.0', []), null);
-  assert.equal(nextVersion('v0.1.9', ['fix: a', 'docs: b']), 'v0.1.10');
-  assert.equal(nextVersion('v0.1.9', ['feat: a']), 'v0.1.10');
-  assert.equal(nextVersion('v0.1.9', ['fix: a', 'chore(minor): groups']), 'v0.2.0');
-  assert.equal(latest(['v0.1.9', 'v0.1.10', 'v0.2.0', 'nightly', 'v0.1.2']), 'v0.2.0');
-  assert.equal(latest([]), null);
+test('releases stay on 0.x: a breaking marker is a minor, and every other type a patch', () => {
+  const config = JSON.parse(fs.readFileSync(new URL('.releaserc.json', root), 'utf8'));
+  const rules = config.plugins[0][1].commitAnalyzerConfig.releaseRules;
+  assert.ok(rules.some((r) => r.breaking && r.release === 'minor'));
+  assert.ok(rules.every((r) => r.release === 'patch' || (r.release === 'minor' && (r.breaking || r.scope === 'minor'))));
 });

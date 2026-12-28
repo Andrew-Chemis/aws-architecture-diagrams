@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Keeps the SHA-pinned actions in .github/workflows current. The repository has no npm dependencies.
+  # Keeps the SHA-pinned actions in .github/workflows current.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -9,4 +9,17 @@ updates:
       prefix: chore
     groups:
       actions:
+        patterns: ["*"]
+  # semantic-release and its plugins, the only npm dependencies.
+  - package-ecosystem: npm
+    directory: /.github/release
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      release:
         patterns: ["*"]

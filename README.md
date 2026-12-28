@@ -122,16 +122,16 @@ inventory prints. What a diagram leaves out on purpose goes in a comment in the 
 ## Develop
 
 ```sh
-npm test          # node --test: the pack, the lint, the draw.io export, the inventory, the comparison, the examples, the release script
+npm test          # node --test: the pack, the lint, the draw.io export, the inventory, the comparison, the examples
 node scripts/names.mjs   # every icon name used here still exists in AWS's package; needs the local icons
 ```
 
 `eval/` holds three requests with their expected services and connections, and a script that scores a drawn source
 against them. `.github/workflows/icons.yml` runs the name check every week, since AWS renames icons between releases.
 
-No dependencies. Commits are Conventional Commits. Every push to `main` that changes something releases the next
-patch version (`.github/workflows/release.yml`); a `chore(minor):` commit asks for a minor. Versions are tags only:
-nothing is committed back.
+No dependencies, apart from the release tooling locked in `.github/release/`. Commits are Conventional Commits. Every push to `main` that changes something releases the next
+patch version with semantic-release (`.github/workflows/release.yml`); a `chore(minor):` commit asks for a minor. The
+release writes its notes to [CHANGELOG.md](CHANGELOG.md) and to the GitHub release.
 
 ## Contributing and support
 

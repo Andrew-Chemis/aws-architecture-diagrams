@@ -27,7 +27,9 @@ Rules:
 - The pack format belongs to Lede (`lede-lang/lede`, spec section 9, "Icons and packs"). A pack is data: names
   and line styles, no path, no pattern, no code. `test/pack.test.mjs` checks the same forms Lede checks.
 - Group colours come from AWS's own group icon files. Do not invent a kind AWS's diagrams do not have.
-- No dependencies: Node's own test runner, no install step.
+- No dependencies: Node's own test runner, no install step. The one exception is semantic-release, locked in
+  `.github/release/` and installed only by the release workflow.
 - Conventional Commits. All types release a patch; `chore(minor):` a minor; no `!` and no `BREAKING CHANGE`.
-  Versions are tags (`v0.x.y`) written by the release workflow; do not tag or bump by hand.
+  Semantic-release (`.releaserc.json`) writes the tag (`v0.x.y`), `CHANGELOG.md` and the GitHub release on each push
+  to `main`; do not edit any of them by hand.
 - Work on a branch and open a pull request.

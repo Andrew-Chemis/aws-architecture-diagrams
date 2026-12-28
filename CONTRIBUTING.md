@@ -21,7 +21,7 @@ These come from [CLAUDE.md](CLAUDE.md), and the tests enforce most of them.
 - `SKILL.md` stays lean and holds no copy of the helper or the pack.
 - The pack is data in Lede's format: names and line styles, no path, no pattern, no code.
 - Group colours come from AWS's own group icon files. Do not invent a group kind AWS's diagrams do not have.
-- No dependencies.
+- No dependencies, apart from the release tooling in `.github/release/`.
 
 ## Making a change
 
@@ -33,7 +33,7 @@ npm test            # Node 22 or later, no install step
 1. Work on a branch and open a pull request against `main`.
 2. Use [Conventional Commits](https://www.conventionalcommits.org/) for the pull request title (`fix: ...`,
    `feat: ...`, `docs: ...`). Pull requests are squash-merged, so the title becomes the commit.
-3. Do not tag or bump a version. Every merge to `main` releases the next patch on its own; a `chore(minor):` title
+3. Do not tag, bump a version or edit `CHANGELOG.md`. Every merge to `main` releases the next patch on its own; a `chore(minor):` title
    asks for a minor.
 
 ## Licence
