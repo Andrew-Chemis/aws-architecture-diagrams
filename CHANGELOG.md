@@ -1,5 +1,9 @@
 # Changelog
 
+## <small>0.1.6 (2026-12-28)</small>
+
+* ci: write CHANGELOG.md with semantic-release (#9) ([fc719b6](https://github.com/Andrew-Chemis/aws-architecture-diagrams/commit/fc719b6)), closes [#9](https://github.com/Andrew-Chemis/aws-architecture-diagrams/issues/9)
+
 ## <small>0.1.5 (2026-12-24)</small>
 
 * feat: compare diagrams with templates, read YAML, and layouts for larger systems (#8) ([dde7fb7](https://github.com/Andrew-Chemis/aws-architecture-diagrams/commit/dde7fb7)), closes [#8](https://github.com/Andrew-Chemis/aws-architecture-diagrams/issues/8)
