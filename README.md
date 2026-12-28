@@ -91,12 +91,16 @@ site: group region "us-west-2" kind=aws-region web
 `--pack` needs a Lede release that lists it in `lede build --help`. Each release here also carries `aws.pack.json`
 by itself. `skills/aws-architecture-diagram/reference/lede.md` lists the kinds.
 
-## Compared with AWS's official skill
+## Compared with AWS's own tools
 
-AWS publishes its own `aws-architecture-diagram` skill in
-[`awslabs/agent-plugins`](https://github.com/awslabs/agent-plugins), which writes draw.io XML with draw.io's built-in
-AWS shapes. This one draws the official icon files in a plain SVG and lints the result. On the same request it used
-about 23% fewer tokens in less than half the time; AWS's needs no download and opens straight in draw.io.
+AWS Labs publishes a skill with the same name, `aws-architecture-diagram`, in
+[`awslabs/agent-plugins`](https://github.com/awslabs/agent-plugins). It writes draw.io XML with draw.io's built-in AWS
+shapes. This one draws the official icon files in a plain SVG and lints the result. On the same request (2026-12-28, two
+runs each) it used about 32% fewer tokens in less than half the time; the AWS Labs skill needs no download, opens
+straight in draw.io and adds numbered steps with a legend panel.
+
+The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws), which AWS calls the successor to the AWS Labs
+plugins, had no skill for drawing architecture diagrams on that date.
 [Two Agent Skills for AWS Architecture Diagrams](https://andrewchemis.dev/blog/aws-architecture-diagram-skill.html)
 has the full comparison. This is an independent project, not endorsed by AWS.
 
