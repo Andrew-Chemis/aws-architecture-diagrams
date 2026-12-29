@@ -269,3 +269,44 @@ test('a map too wide to read on a page says so', () => {
   assert.match(draw(row(9)).stdout, /wide: on a page the words get too small/);
   assert.doesNotMatch(draw(row(4)).stdout, /too small/);
 });
+
+test('a line down to the first tile of a box is straight, past the name of the box', () => {
+  const { src, stderr } = draw('c lambda "Caller" @1,1\nv vpc "A fairly long VPC name here" "10.0.0.0/16" {\n  p private "3 private subnets, one in each zone" "10.0.1.0/24" {\n    a lambda "svc" "2 tasks" @1,2\n    d dynamodb "db" @2,2\n  }\n}\nc -> a "invoke"\na -> d "TCP :5432"');
+  assert.equal(stderr, '');
+  for (const [, d] of src.matchAll(/class="edge f0" from[^>]* d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
+});
+
+test('a flow named like a step number is a flow, and any other capital letter or figure is the number', () => {
+  const edge = (text) => { const { flow, no } = read(`flow B green "Writes"\nflow r blue "Reads"\nx lambda "X" @1,1\ny lambda "Y" @2,1\n${text}`).doc.edges[0]; return [flow, no]; };
+  assert.deepEqual(edge('x -> y B "PutObject"'), ['B', undefined]);
+  assert.deepEqual(edge('x -> y B 2 "PutObject"'), ['B', '2']);
+  assert.deepEqual(edge('x -> y r A'), ['r', 'A']);
+  assert.deepEqual(edge('x -> y 3'), [undefined, '3']);
+});
+
+test('lines on from a gateway on the border keep their numbers when their words are not repeated', () => {
+  const zone = (k) => `  z${k} az "Zone ${k}" {\n    t${k} lambda "T${k}" @${k},2\n  }\n`;
+  const { doc, errors } = read(`users users "U" @1-2,0\nv vpc "VPC" {\n  g igw "Internet gateway" @1-2,1\n${zone(1)}${zone(2)}}\nusers -> g 1 "HTTPS"\ng -> t1 2 "HTTPS"\ng -> t2 3`);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(doc.edges.map((e) => [e.no, e.lines]), [['1', ['HTTPS']], ['2', ['']], ['3', ['']]]);
+});
+
+test('a line that ends at an outline reaches what the outline goes round', () => {
+  const { stdout } = draw('u users "U" @0,1\np1 private "One" {\n  a lambda "A" @1,1\n}\np2 private "Two" {\n  b lambda "B" @2,1\n}\ng sg "shared" @1-2,1\nu -> g "HTTPS"');
+  assert.doesNotMatch(stdout, /no line reaches/);
+});
+
+test('a service is said only by a word of its own, or at the front of a name', () => {
+  const says = (icon, ...texts) => saysService(texts, serviceOf(icon)), rds = 'Arch_Amazon-RDS_48', s3 = 'Arch_Amazon-Simple-Storage-Service_48';
+  for (const t of ['Records', 'Rewards']) assert.ok(!says(rds, t), t);
+  assert.ok(!says(s3, 'Orders', '3 copies'));
+  assert.ok(says(s3, 'S3: web assets') && says(rds, 'RDS for PostgreSQL') && says('Arch_Amazon-DynamoDB_48', 'DynamoDBTable') && says('Arch_Amazon-API-Gateway_48', 'an api gateway'));
+});
+
+test('the part of a service that already names the service is not said twice', () => {
+  const full = (n) => serviceOf(n).full;
+  assert.equal(full('Res_Amazon-ElastiCache_ElastiCache-for-Redis_48'), 'ElastiCache for Redis');
+  assert.equal(full('Res_AWS-Identity-Access-Management_Role_48'), 'IAM role');
+  assert.equal(full('Arch_Amazon-Simple-Storage-Service-Glacier_48'), 'Amazon S3 Glacier');
+  assert.equal(full('Res_Elastic-Load-Balancing_Classic-Load-Balancer_48'), 'Classic Load Balancer');
+});

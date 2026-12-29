@@ -124,7 +124,10 @@ have made keep working: an SVG holds everything it shows.
 AWS Labs publishes a skill with the same name, `aws-architecture-diagram`, in
 [`awslabs/agent-plugins`](https://github.com/awslabs/agent-plugins). It writes draw.io XML with draw.io's built-in AWS
 shapes. This one draws the official icon files in a plain SVG and lints the result. The AWS Labs skill needs no download, opens
-straight in draw.io and adds numbered steps with a legend panel.
+straight in draw.io and adds a legend panel that explains each numbered step.
+
+Against Claude with no skill, on nine public repositories it had never seen, this one was quicker each time and cheaper on eight; blind
+reviewers put its picture first on three, two of them in the last round. [`eval/RESULTS.md`](eval/RESULTS.md) has every number.
 
 The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws), which AWS calls the successor to the AWS Labs
 plugins, had no skill for drawing architecture diagrams on that date.

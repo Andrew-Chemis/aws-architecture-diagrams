@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { aliases, drawio, embed, fetchIcons, leaks, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
 import { wide, ZONE_GAP } from './layout.mjs';
 import { frame, meets, placeLabels, route, strips } from './route.mjs';
-import { COLORS, esc, flow, INK, legend, MUTED, nameService, OUTLINES, page, RED, tokens as words, up } from './text.mjs';
+import { COLORS, esc, flow, INK, legend, MUTED, nameService, numbered, OUTLINES, page, RED, tokens as words, up } from './text.mjs';
 import * as journey from './journey.mjs';
 import { rows as trafficRows } from './traffic.mjs';
 import * as vpc from './vpc.mjs';
@@ -42,8 +42,7 @@ export function read(text) {
     if (a === 'flow') { doc.flows.push(flow(bare, strings)); return; }
     if (['->', '<->', '<-'].includes(b)) {
       const [from, to] = b === '<-' ? [c, a] : [a, c];
-      const no = bare.slice(3).find((w) => /^(\d{1,2}|[A-Z])$/.test(w));
-      doc.edges.push({ from, to, both: b === '<->', flow: bare.slice(3).find((w) => w !== no), no, lines: no && !strings.length ? [''] : strings, line: i + 1 });
+      doc.edges.push({ from, to, both: b === '<->', rest: bare.slice(3), lines: strings, line: i + 1 });
       return;
     }
     if (!b) return fail(`cannot read "${line.trim()}"`);
@@ -72,6 +71,8 @@ export function read(text) {
   if (!doc.flows.length) doc.flows.push({ id: '', name: '', color: INK, dash: null });
   for (const e of doc.edges) {
     for (const end of [e.from, e.to]) if (!doc.items.has(end)) errors.push(`line ${e.line}: nothing is called "${end}"`);
+    Object.assign(e, numbered(e.rest, doc.flows));
+    if (e.no && !e.lines.length) e.lines = [''];
     e.style = e.flow ? doc.flows.find((f) => f.id === e.flow) : doc.flows[0];
     if (!e.style) errors.push(`line ${e.line}: no flow is called "${e.flow}"`);
   }
@@ -104,7 +105,7 @@ export function read(text) {
     gate.beside = v.gated = true;
     gate.next = sorted.find((z) => z.cells.c1 >= mid / 2);
     // The line that comes in already says what goes on to both zones.
-    for (const e of doc.edges.filter((q) => q.from === gate.id)) if (doc.edges.some((q) => q.to === gate.id && String(q.lines) === String(e.lines))) e.lines = [];
+    for (const e of doc.edges.filter((q) => q.from === gate.id)) if (doc.edges.some((q) => q.to === gate.id && String(q.lines) === String(e.lines))) e.lines = e.no ? [''] : [];
     for (const z of zones) { z.out = v; z.cells = { ...z.cells, r1: gate.cells.r1 }; }
   }
   for (const w of doc.ways) w.stops = follow(w, doc, errors);
@@ -234,7 +235,7 @@ function place(doc, extra, widen = new Map()) {
   const beside = (c) => Math.max(0, ...boxes.filter((b) => b.type === 'group' && !b.over && GROUPS[b.kind][0] && b.cells.c1 === c && b.cells.c2 >= c).map((b) => {
     const passes = doc.edges.some((e) => [[e.from, e.to], [e.to, e.from]].some(([i, o]) => {
       const [here, there] = [doc.items.get(i), doc.items.get(o)];
-      return here.type === 'node' && here.cells.c1 === c && here.cells.c2 === c && there.cells.r2 < b.cells.r1 && here.cells.r1 >= b.cells.r1 && here.cells.r1 <= b.cells.r2 && !there.beside;
+      return (here.type === 'node' || here.tile) && here.cells.c1 === c && here.cells.c2 === c && there.cells.r2 < b.cells.r1 && here.cells.r1 >= b.cells.r1 && here.cells.r1 <= b.cells.r2 && !there.beside;
     }) || (doc.items.get(e.to).beside && isIn(doc.items.get(e.from), b) && doc.items.get(e.from).cells.c1 === c && doc.items.get(e.from).cells.r1 === b.cells.r1));
     // A card that comes down over the top of the group starts beside them too.
     const over = leaves.concat(boxes).filter((l) => l.type === 'card' && !isIn(l, b) && !isIn(b, l) && l.cells.c1 === c && l.cells.r1 < b.cells.r1 && l.cells.r2 >= b.cells.r1);
@@ -587,10 +588,10 @@ export function svg(doc, laid, iconOf, mainColor) {
     lines: legend(doc.flows, (f) => drawn.some((e) => e.style.id === f.id)) });
 }
 
-/** Tiles no line reaches, neither themselves nor a part they are in: a reader cannot tell what uses them. */
+/** Tiles no line reaches, neither themselves nor a part they are in or an outline round them: a reader cannot tell what uses them. */
 export function idle(doc) {
   const met = new Set(doc.edges.flatMap((e) => [e.from, e.to]).map((id) => doc.items.get(id)));
-  return [...doc.items.values()].filter((i) => i.tile && ![...met].some((m) => isIn(i, m)));
+  return [...doc.items.values()].filter((i) => i.tile && ![...met].some((m) => isIn(i, m) || (m.over && m.cells.c1 <= i.cells.c1 && m.cells.c2 >= i.cells.c2 && m.cells.r1 <= i.cells.r1 && m.cells.r2 >= i.cells.r2)));
 }
 
 /** Icon names for the short words of a layout file, and the words that match nothing. */

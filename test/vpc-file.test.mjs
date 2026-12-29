@@ -103,3 +103,23 @@ test('a line to a NAT gateway in a zone the service is not in is refused, not dr
   assert.match(read(file('@2')).errors.join(), /line 10: "svc" and "nat" are in different zones/);
   assert.deepEqual(read(file('@1-2')).errors, []);
 });
+
+const drawn = (text) => { const { doc, errors } = read(text); assert.deepEqual(errors, []); const src = svg(doc, (i) => ICONS[i.icon] ?? 'Arch_AWS-Fargate_48', () => '#ED7100'); assert.deepEqual(lint(parse(src)).problems, []); return src; };
+const TIER = (n) => `net internet "Internet"\ntier public "Public" {\n${Array.from({ length: n }, (_, i) => `  s${i} fargate "S${i}"`).join('\n')}\n}\n`;
+
+test('a step number is drawn on every line that has one', () => {
+  const src = drawn(`${TIER(3)}net -> s0 1 "HTTPS"\ns0 -> s1 2 "HTTP"\ns0 -> s2 3 "TCP :90"`);
+  assert.deepEqual([...src.matchAll(/class="elabel step"[^>]*>(\w+)</g)].map((m) => m[1]).sort(), ['1', '2', '3']);
+});
+
+test('lines from outside that say different things say them after they part', () => {
+  const at = (src, word) => +src.match(new RegExp(`y="(\\d+)"[^>]*>${word}<`))[1], gate = (src) => +src.match(/Internet-Gateway_48" x="\d+" y="(\d+)"/)[1];
+  const two = drawn(`${TIER(2)}net -> s0 "HTTPS :443"\nnet -> s1 "TCP :9000"`), one = drawn(`${TIER(2)}net -> s0 "HTTPS :443"\nnet -> s1 "HTTPS :443"`);
+  assert.ok(at(two, 'HTTPS :443') > gate(two) && at(two, ':9000') > gate(two));
+  assert.ok(at(one, 'HTTPS :443') < gate(one));
+});
+
+test('lines past a service find room whatever order they are written in', () => {
+  const lines = ['net -> s0', 'net -> s1', 's4 -> s6', 's0 -> s3', 's2 -> s5'];
+  for (const order of [lines, lines.toReversed(), lines.toSorted()]) assert.deepEqual(read(`${TIER(7)}${order.join('\n')}`).errors, []);
+});

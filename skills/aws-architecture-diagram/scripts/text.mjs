@@ -16,13 +16,18 @@ export function tokens(line) {
 
 /** What `flow request blue dashed "Request"` says, and the flows as the legend shows them: only those with a line. */
 export const flow = (bare, strings) => ({ id: bare[1], name: strings[0] ?? bare[1], color: COLORS[bare.slice(2).find((w) => COLORS[w]) ?? 'ink'], dash: bare.includes('dashed') ? '6 4' : bare.includes('dotted') ? '2 4' : null });
+/** The flow a line names and the number of its step, a figure or a capital letter that is not itself the name of a flow. */
+export function numbered(words, flows) {
+  const no = words.find((w) => /^(\d{1,2}|[A-Z])$/.test(w) && !flows.some((f) => f.id === w));
+  return { no, flow: words.find((w) => w !== no) };
+}
 export const legend = (flows, used) => flows.map((f, k) => ({ cls: `f${k}`, color: f.color, dash: f.dash, name: used(f) ? f.name : '' }));
 
 // What AWS calls a service where its icon file says it at length, and other words that name it well enough.
 const BRIEF = { 'Simple-Storage-Service': 'S3', 'Simple-Queue-Service': 'SQS', 'Simple-Notification-Service': 'SNS', 'Simple-Email-Service': 'SES', 'Elastic-Container-Service': 'ECS', 'Elastic-Kubernetes-Service': 'EKS', 'Elastic-Container-Registry': 'ECR', 'Elastic-File-System': 'EFS', 'Elastic-Block-Store': 'EBS',
-  'Managed-Streaming-for-Apache-Kafka': 'MSK', 'Managed-Workflows-for-Apache-Airflow': 'MWAA', 'Identity-and-Access-Management': 'IAM', 'Key-Management-Service': 'KMS' };
-const PARTS = { 'NAT-Gateway': 'NAT gateway', 'Internet-Gateway': 'Internet gateway', Endpoints: 'VPC endpoint', 'Application-Load-Balancer': 'Application Load Balancer', 'Network-Load-Balancer': 'Network Load Balancer' };
-const ALSO = { ECS: 'fargate', RDS: 'aurora', EKS: 'kubernetes', MWAA: 'airflow', MSK: 'kafka', 'NAT gateway': 'natgateway', 'Application Load Balancer': 'loadbalancer', 'Network Load Balancer': 'loadbalancer', 'VPC endpoint': 'endpoint' };
+  'Managed-Streaming-for-Apache-Kafka': 'MSK', 'Managed-Workflows-for-Apache-Airflow': 'MWAA', 'Identity-and-Access-Management': 'IAM', 'Identity-Access-Management': 'IAM', 'Simple-Storage-Service-Glacier': 'S3 Glacier', 'Key-Management-Service': 'KMS' };
+const PARTS = { 'NAT-Gateway': 'NAT gateway', 'Internet-Gateway': 'Internet gateway', Endpoints: 'VPC endpoint', 'Application-Load-Balancer': 'Application Load Balancer', 'Network-Load-Balancer': 'Network Load Balancer', 'Classic-Load-Balancer': 'Classic Load Balancer', 'VPN-Gateway': 'VPN gateway' };
+const ALSO = { ECS: 'fargate', RDS: 'aurora', EKS: 'kubernetes', MWAA: 'airflow', MSK: 'kafka', 'NAT gateway': 'nat gateway', 'Application Load Balancer': 'load balancer', 'Network Load Balancer': 'load balancer', 'VPC endpoint': 'endpoint' };
 const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The AWS service an icon file stands for, as { full: 'Amazon S3', brief: 'S3' }; null for people, clients and other things outside AWS. */
@@ -30,12 +35,15 @@ export function serviceOf(icon) {
   const [, kind, name, part] = icon.match(/^(Arch|Res)_([^_]+)(?:_([^_]+))?_\d+/) ?? [], maker = name?.match(/^(Amazon|AWS)-/)?.[1];
   if (!name || (kind === 'Res' && !part)) return null;
   const own = name.replace(/^(Amazon|AWS)-/, ''), brief = BRIEF[own] ?? own.replace(/-/g, ' ');
-  if (kind === 'Res') { const what = PARTS[part] ?? `${brief} ${part.replace(/-/g, ' ').toLowerCase()}`; return { full: what, brief: what }; }
+  if (kind === 'Res') { const what = PARTS[part] ?? (flat(part).startsWith(flat(brief)) ? part.replace(/-/g, ' ') : `${brief} ${part.replace(/-/g, ' ').toLowerCase()}`); return { full: what, brief: what }; }
   return { full: maker ? `${maker} ${brief}` : brief, brief };
 }
 
-/** Whether these words already say which service it is. */
-export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief.replace(/ Service$/, ''), ...(ALSO[brief]?.split('|') ?? [])].some((w) => flat(texts.join(' ')).includes(flat(w)));
+/** Whether these words already say which service it is: as words of their own, or at the front of a name like DynamoDBTable. */
+export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief.replace(/ Service$/, ''), ...(ALSO[brief]?.split('|') ?? [])].some((w) => {
+  const name = w.split(/[^A-Za-z0-9]+/).join('[^A-Za-z0-9]*'), whole = new RegExp(`(?<![a-z0-9])${name}s?(?![a-z0-9])`, 'i'), front = new RegExp(`(?<![A-Za-z0-9])${name}(?=[A-Z][a-z])`);
+  return texts.some((t) => whole.test(t) || front.test(t));
+});
 
 /** Names the service with a thing whose own name does not: under the name, in a list at the start of its one line unless the list's own title says it, and on the way to a next step last. */
 export function nameService(item, icon, place) {

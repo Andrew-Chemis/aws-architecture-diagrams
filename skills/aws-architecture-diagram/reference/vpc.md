@@ -39,7 +39,8 @@ note "Not drawn: route tables, Elastic IP."
   and `@2`. A line for only one zone means that it runs only there. Several services in a tier: one under the other, in the order they call.
 - **nat** `id nat "NAT" @1`, `@2` or `@1-2`: the zones that have a gateway.
 - **Lines** go between services by their ids, from outside to each service that takes requests (the first one among them), and one to the NAT gateway. The internet gateway and its
-  lines draw themselves. A service calls the one under it; at most two lines go past the same service.
+  lines draw themselves. A service calls the one under it; at most two lines go past the same service. A number
+  before the words (`lb -> svc request 2 "HTTP :8080"`) shows the order, not on a line to the NAT gateway.
 - What is outside the VPC (S3, ECR, logs) goes in a `note`.
 
 `--traffic` adds the way each request takes as a row of icons under the picture. Use it when the person asks for the traffic flow.
