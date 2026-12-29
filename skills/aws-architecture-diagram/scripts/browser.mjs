@@ -35,7 +35,7 @@ export function findBrowser() {
 export async function shoot(browser, input, output) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-icons-')), file = path.resolve(input), page = /\.html?$/i.test(input);
   const child = spawn(browser, ['--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let socket;
+  let socket, closing = false;
   const gone = new Promise((_, fail) => { child.on('error', fail); child.on('exit', (code) => fail(new Error(`${browser} stopped (${code}) before it drew anything`))); setTimeout(() => fail(new Error(`${browser} took over 30 s`)), 30000).unref(); });
   gone.catch(() => {});
   const run = async () => {
@@ -69,12 +69,18 @@ export async function shoot(browser, input, output) {
     await send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: false });
     const { data } = await send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(output, Buffer.from(data, 'base64'));
+    sessionId = undefined;
+    closing = true;
+    await Promise.race([send('Browser.close').catch(() => {}), new Promise((done) => { child.on('exit', done); })]);
   };
   try { await Promise.race([run(), gone]); } finally {
-    socket?.close();
     const ended = child.exitCode !== null || new Promise((done) => { child.on('exit', done); });
-    child.kill();
+    const patience = setTimeout(() => child.kill('SIGKILL'), 2000);
+    if (!closing) child.kill();
     await ended;
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    clearTimeout(patience);
+    socket?.close();
+    // The browser's own children may still be writing there; a leftover in the temporary folder is no reason to fail.
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } catch { /* left for the system to clear */ }
   }
 }
