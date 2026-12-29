@@ -133,7 +133,7 @@ function overlaps({ icons, groups, labels, dots, paper }, { problems, notes }) {
     if (l.onEdge || l.ofNode)
       for (const g of groups) if (meets(l.box, g.box) && !inside(l.box, g.box) && !covered(l.box, g, groups) && !ridesBorder(l, g)) problems.push(`${l.what} crosses the border of ${g.what}`);
     if (!dots.some((d) => meets(l.box, d.box)) && contrast(l.fill, paper) < 4.5) notes.push(`${l.what} is hard to read: ${l.fill} on ${paper} is under 4.5:1`);
-    if (l.onEdge && l.text.length > 24) notes.push(`${l.what} is over 24 characters; put the rest on a second line`);
+    if (l.onEdge && l.text.length > 24 && /\s/.test(l.text)) notes.push(`${l.what} is over 24 characters; put the rest on a second line`);
   }
 }
 

@@ -8,6 +8,7 @@ import { read } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
 import { parse, structure } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
 import { route } from '../skills/aws-architecture-diagram/scripts/route.mjs';
 import { runDraw, standIn } from './stand-ins.mjs';
+import { saysService, serviceOf } from '../skills/aws-architecture-diagram/scripts/text.mjs';
 
 const skill = new URL('../skills/aws-architecture-diagram/', import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-draw-')), icons = path.join(tmp, 'icons');
@@ -205,4 +206,25 @@ test('Japanese and emoji are measured at their full width', () => {
   assert.equal(r.stderr, '');
   const card = r.src.match(/class="card"[^>]* width="(\d+)"/), page = r.src.match(/viewBox="0 0 (\d+)/);
   assert.ok(+card[1] >= 16 * 11, `card ${card[1]}`); assert.ok(+page[1] >= 40 + 41 * 20, `page ${page[1]}`);
+});
+
+test('a thing whose name does not say its service gets the service under it, once', () => {
+  const { src } = draw('aws cloud "AWS Cloud" {\n  api api-gateway "AppApi" "REST" @1,1\n  t dynamodb "Orders table" "DynamoDB, key id" @2,1\n  l list "orders" "a part" @1-2,2 {\n    f lambda "Create" "POST /orders"\n    g lambda "Lambda warmer"\n  }\n}\nusers users "Customers" @0,1\nusers -> api');
+  assert.match(src, />AppApi<.*\n.*>Amazon API Gateway<.*\n.*>REST</);
+  assert.match(src, />Lambda · POST \/orders</);
+  assert.doesNotMatch(src, /Amazon DynamoDB|>Lambda</);
+  const steps = draw('title "T"\nstep "Order" {\n  dynamodb "Orders"\n}\nthen eventbridge "OrderCreated"\nstep "Pack" {\n  lambda "OnOrder"\n}');
+  assert.match(steps.src, />DynamoDB<[^]*>via EventBridge</);
+});
+
+test('the name of a service from its icon file', () => {
+  const full = (n) => serviceOf(n)?.full ?? null;
+  assert.equal(full('Arch_Amazon-Simple-Storage-Service_48'), 'Amazon S3');
+  assert.equal(full('Arch_AWS-Lambda_48'), 'AWS Lambda');
+  assert.equal(full('Arch_Elastic-Load-Balancing_48'), 'Elastic Load Balancing');
+  assert.equal(full('Res_Elastic-Load-Balancing_Application-Load-Balancer_48'), 'Application Load Balancer');
+  assert.equal(full('Res_Amazon-EventBridge_Rule_48'), 'EventBridge rule');
+  assert.equal(full('Res_Users_48_Light'), null);
+  assert.ok(saysService(['Orders rule', 'on EventBridge'], serviceOf('Res_Amazon-EventBridge_Rule_48')));
+  assert.ok(!saysService(['Orders'], serviceOf('Arch_AWS-Lambda_48')));
 });

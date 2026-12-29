@@ -18,6 +18,33 @@ export function tokens(line) {
 export const flow = (bare, strings) => ({ id: bare[1], name: strings[0] ?? bare[1], color: COLORS[bare.slice(2).find((w) => COLORS[w]) ?? 'ink'], dash: bare.includes('dashed') ? '6 4' : bare.includes('dotted') ? '2 4' : null });
 export const legend = (flows, used) => flows.map((f, k) => ({ cls: `f${k}`, color: f.color, dash: f.dash, name: used(f) ? f.name : '' }));
 
+// What AWS calls a service where its icon file says it at length, and other words that name it well enough.
+const BRIEF = { 'Simple-Storage-Service': 'S3', 'Simple-Queue-Service': 'SQS', 'Simple-Notification-Service': 'SNS', 'Simple-Email-Service': 'SES', 'Elastic-Container-Service': 'ECS', 'Elastic-Kubernetes-Service': 'EKS', 'Elastic-Container-Registry': 'ECR', 'Elastic-File-System': 'EFS', 'Elastic-Block-Store': 'EBS',
+  'Managed-Streaming-for-Apache-Kafka': 'MSK', 'Managed-Workflows-for-Apache-Airflow': 'MWAA', 'Identity-and-Access-Management': 'IAM', 'Key-Management-Service': 'KMS' };
+const PARTS = { 'NAT-Gateway': 'NAT gateway', 'Internet-Gateway': 'Internet gateway', Endpoints: 'VPC endpoint', 'Application-Load-Balancer': 'Application Load Balancer', 'Network-Load-Balancer': 'Network Load Balancer' };
+const ALSO = { ECS: 'fargate', RDS: 'aurora', EKS: 'kubernetes', MWAA: 'airflow', MSK: 'kafka', 'NAT gateway': 'nat', 'Application Load Balancer': 'alb|loadbalancer', 'Network Load Balancer': 'nlb|loadbalancer', 'VPC endpoint': 'endpoint' };
+const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** The AWS service an icon file stands for, as { full: 'Amazon S3', brief: 'S3' }; null for people, clients and other things outside AWS. */
+export function serviceOf(icon) {
+  const [, kind, name, part] = icon.match(/^(Arch|Res)_([^_]+)(?:_([^_]+))?_\d+/) ?? [], maker = name?.match(/^(Amazon|AWS)-/)?.[1];
+  if (!name || (kind === 'Res' && !part)) return null;
+  const own = name.replace(/^(Amazon|AWS)-/, ''), brief = BRIEF[own] ?? own.replace(/-/g, ' ');
+  if (kind === 'Res') { const what = PARTS[part] ?? `${brief} ${part.replace(/-/g, ' ').toLowerCase()}`; return { full: what, brief: what }; }
+  return { full: maker ? `${maker} ${brief}` : brief, brief };
+}
+
+/** Whether these words already say which service it is. */
+export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief, ...(ALSO[brief]?.split('|') ?? [])].some((w) => flat(texts.join(' ')).includes(flat(w)));
+
+/** Names the service with a thing whose own name does not: under the name, in a list at the start of its one line, and on the way to a next step last. */
+export function nameService(item, icon, place) {
+  const service = icon && serviceOf(icon);
+  if (!service || !item.lines?.length || saysService(item.lines, service)) return;
+  const [first, ...rest] = item.lines;
+  item.lines = place === 'then' ? [...item.lines, `via ${service.brief}`] : place === 'row' ? [first, [service.brief, ...rest].join(' · ')] : [first, service.full, ...rest];
+}
+
 export function wrap(s, width, size = 12) {
   const lines = [''];
   for (const w of s.split(' ')) { const next = `${lines.at(-1)} ${w}`.trim(); if (wide(next, size) > width) lines.push(w); else lines[lines.length - 1] = next; }

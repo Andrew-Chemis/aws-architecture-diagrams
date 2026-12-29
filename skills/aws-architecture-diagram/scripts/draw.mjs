@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { aliases, drawio, embed, fetchIcons, leaks, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
 import { wide, ZONE_GAP } from './layout.mjs';
 import { frame, meets, placeLabels, route, strips } from './route.mjs';
-import { COLORS, esc, flow, INK, legend, MUTED, OUTLINES, page, RED, tokens as words, up } from './text.mjs';
+import { COLORS, esc, flow, INK, legend, MUTED, nameService, OUTLINES, page, RED, tokens as words, up } from './text.mjs';
 import * as journey from './journey.mjs';
 import { rows as trafficRows } from './traffic.mjs';
 import * as vpc from './vpc.mjs';
@@ -595,6 +595,7 @@ async function main(args) {
   const found = icons(kind ? kind.pictured(doc) : doc.items.values(), index, aliases());
   errors.push(...found.errors);
   if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
+  for (const [i, name] of found.names) nameService(i, name, i.type === 'row' ? 'row' : kind === journey ? (i.kind ?? 'row') : undefined);
   const iconOf = (i) => found.names.get(i), base = input.replace(/\.[^.\\/]+$/, ''), flags = { dark: args.includes('--dark'), allowIds: args.includes('--allow-ids') };
   const finish = async () => {
     const to = `${base}${flags.dark ? '-dark' : ''}`; // the light files stay

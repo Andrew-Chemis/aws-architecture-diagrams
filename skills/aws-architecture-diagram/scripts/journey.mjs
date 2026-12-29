@@ -37,7 +37,7 @@ export function read(text) {
     if (word === 'then') {
       if (!last || last.then) return fail('"then" goes between two steps');
       if (!strings.length) return fail('say what leads to the next step: then eventbridge "OrderCreated"');
-      last.then = { icon: icon === '{' ? undefined : icon, lines: strings.flatMap(short), line: i + 1 };
+      last.then = { kind: 'then', icon: icon === '{' ? undefined : icon, lines: strings.flatMap(short), line: i + 1 };
       return;
     }
     if (word === 'aside') {

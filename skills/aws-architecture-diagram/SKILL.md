@@ -28,7 +28,7 @@ For steps and for VPCs there is a shorter kind of file (see Placing). Add `--dra
 
 For an engineer who has not seen this system:
 
-- Every service that does something, by its name in the source, with the settings that matter under it: port, path, schedule, size, engine, key. Name each function with its own trigger.
+- Every service that does something, by its name in the source (the script adds which AWS service it is), with the settings that matter: port, path, schedule, size, engine, key. Name each function with its own trigger.
 - What a service contains, when that explains it: pipeline stages, target groups, task sets, queues with their dead letters.
 - Both Availability Zones, with subnets and address ranges, when a VPC is in the source.
 - What each line carries: event, path, verb, port. One flow per kind of traffic, each in its own colour.
