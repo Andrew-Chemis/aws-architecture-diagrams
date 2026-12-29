@@ -122,9 +122,10 @@ test('a list refuses a place or a box inside it', () => {
   assert.match(draw('a list "orders" @1,1 {\n  api lambda "Api" @2,2\n}').stderr, /line 2: "api" is in a list/);
 });
 
-test('a group keeps its name at its top when lines come in over both corners', () => {
+test('a group keeps its name at its top, and the lines straight, when they come in over both corners', () => {
   const { stderr, src } = draw('a lambda "A" @1,1\nb lambda "B" @4,1\ng group "Loyalty service" {\n  c lambda "C" @1,2\n  d lambda "D" @2,2\n  e lambda "E" @3,2\n  f lambda "F" @4,2\n}\na -> c\nb -> f');
   assert.equal(stderr, '');
   const box = src.match(/<rect[^>]* y="(\d+)"[^>]* stroke="#7D8998"/), name = src.match(/<text[^>]* y="(\d+)"[^>]*>Loyalty service</);
+  for (const [, d] of src.matchAll(/class="edge[^>]* from="[^"]*" d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
   assert.ok(+name[1] - +box[1] < 32, `${name[1] - box[1]}px under the top`);
 });
