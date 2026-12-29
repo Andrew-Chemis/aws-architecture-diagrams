@@ -107,8 +107,10 @@ Columns and rows are numbered cells, as wide as what is in them; numbers may be 
   lb2 -> task2 request "HTTP :8080"
   ```
 
-  A `note` says what the straight lines hide: a load balancer reaches targets in both zones, every task writes to the one database writer,
-  and which zone something is in when the source doesn't say. For one service drawn once, use a card across both zones instead.
+  A `note` says what the straight lines hide: a load balancer reaches targets in both zones, and which zone something is in when the
+  source doesn't say. A line to a database cluster ends at its outline unless the source says writer or reader.
+- A VPC where every zone holds the same things and none needs an icon in each: no zones. Draw one subnet box, "2 isolated subnets, one in
+  each zone", with each thing in it once. Use a card across both zones only beside things that do differ by zone.
 - Many services on one bus: the services side by side in a row, the bus a card under them across all their columns.
 - Over about 45 things, draw an overview and one picture per part.
 
