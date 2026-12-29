@@ -33,3 +33,10 @@ test('an edge through an icon is a problem, and a crossing is a note', () => {
   const seen = check({ icons: four, edges: [edge('A to B', [172, 224], [516, 224]), edge('C to D', [344, 92], [344, 396])] });
   assert.deepEqual(seen, { problems: [], notes: ['A to B crosses C to D'] });
 });
+
+test('a whole system may pass 12 nodes, and 45 is the most for one sheet', () => {
+  const icons = (n) => Array.from({ length: n }, (_, i) => icon(`N${i}`, 4 + (i % 12) * 76, 4 + Math.floor(i / 12) * 76));
+  assert.deepEqual(check({ icons: icons(12) }).notes, []);
+  assert.match(check({ icons: icons(13) }).notes.join(), /over 12 is for a whole system/);
+  assert.match(check({ icons: icons(46) }).notes.join(), /over 45, split the picture/);
+});

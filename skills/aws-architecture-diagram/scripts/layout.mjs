@@ -117,15 +117,16 @@ function overlaps({ icons, groups, labels, dots, paper }, { problems, notes }) {
     if (l.onEdge || l.ofNode)
       for (const g of groups) if (meets(l.box, g.box) && !inside(l.box, g.box) && !ridesBorder(l, g)) problems.push(`${l.what} crosses the border of ${g.what}`);
     if (!dots.some((d) => meets(l.box, d.box)) && contrast(l.fill, paper) < 4.5) notes.push(`${l.what} is hard to read: ${l.fill} on ${paper} is under 4.5:1`);
-    if (l.onEdge && l.text.length > 14) notes.push(`${l.what} is over 14 characters; shorten it or number the step`);
+    if (l.onEdge && l.text.length > 24) notes.push(`${l.what} is over 24 characters; shorten it`);
   }
 }
 
 function density({ icons, groups, edges }, { notes }) {
   const nodes = icons.filter((i) => !i.corner).length;
   const lines = edges.filter((e) => !isLegendSample(e, looseEnds(e, { icons, groups, edges }))).length;
-  if (nodes > 12) notes.push(`${nodes} nodes; over 12, split the picture unless they repeat one pattern`);
-  if (lines > 14) notes.push(`${lines} edges; over 14, remove some or split the picture`);
+  if (nodes > 45) notes.push(`${nodes} nodes; over 45, split the picture`);
+  else if (nodes > 12) notes.push(`${nodes} nodes; over 12 is for a whole system or a repeated pattern, not for one flow`);
+  if (nodes <= 12 && lines > 14) notes.push(`${lines} edges; over 14 for one flow, remove some`);
 }
 
 // Groups nest whole or stay apart, and a node is well inside its group or outside it.

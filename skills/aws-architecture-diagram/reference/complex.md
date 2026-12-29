@@ -1,11 +1,30 @@
 # Larger diagrams
 
-Read this when the system has a VPC with subnets, more than one account or Region, or more than 12 services. The rules
-in `SKILL.md` still hold; this file says what changes.
+Read this when the system has a VPC with subnets, more than one account or Region, over 12 nodes, or when the
+picture shows a whole system. The rules in `SKILL.md` still hold; this file says what changes.
 
-## Split first
+## System sheet
 
-A system over the budget becomes an **overview** and one **detail** per part, not one crowded sheet.
+The default for "draw this repo" or "the whole backend", and whenever the person asks for one picture. Its reader wants to
+find the code behind each arrow, so keep the detail and give it room:
+
+- One group per service or stack, titled with its name in the code. Up to 45 nodes; size the canvas to fit, 1600 to 2500px wide,
+  with columns 120 to 144px apart and rows 144px apart.
+- A function with its own trigger or caller is its own node. The name line is its name in the code (`CreateOrder`,
+  `Orders`), and the legend shows which icon is which service. Share one node only when functions have the same caller and
+  the same target, and list their names in the sublabel.
+- A front API and an event bus are wide bars across the sheet: a group 80px high with its icon at the left. Edges end on the
+  bar's border. Into a node from above, come straight down, clear of the group's title; from below, turn in at its side.
+  `compare.mjs` can't see an edge to a bar and reports it as not drawn; check those by hand.
+- Stacks repeat names (`Table`), and `from="Table"` then matches them all: read `compare.mjs` on several stacks as a hint.
+- Write the event names on each event edge, one `<text class="elabel side">` per name, 8px right of the vertical line. Add
+  `.side { text-anchor: start; }` after `.elabel`. Leave a lane between the services and the bus as tall as the longest list.
+- Label each call with its path or verb. A third line style is allowed, for table reads and streams.
+- Say in a short note what the code makes easy to get wrong: an event nobody consumes, a part not deployed in production.
+
+## Split
+
+Past 45 nodes, or when the person wants a set, draw an **overview** and one **detail** per part.
 
 - The overview has one generic group per part, titled with the part's name, holding only the node or two where calls enter
   and leave it. Edges are the calls between parts.
@@ -15,8 +34,7 @@ A system over the budget becomes an **overview** and one **detail** per part, no
 - Name the files as a set (`orders-overview`, `orders-ingest`, `orders-network`) and say which question each answers.
 - In each detail, the `left out` comment names what the other pictures show.
 
-One sheet may go over the budget when its nodes repeat a pattern (the same tier in each Availability Zone, the same VPC
-in each account): count the pattern once. Past 24 icons, split anyway.
+In a network picture, count a repeated pattern (a tier in each Availability Zone, a VPC in each account) once.
 
 ## Canvas and nesting
 
@@ -68,7 +86,7 @@ x=448 and x=472, and x=768 and x=792; the VPC from (216, 160) to (888, 840).
   the third. Its edge leaves the bus 16px below the main one and turns 12px clear of the bus's name.
 - Producers on the left, buses, queues and topics in the middle, consumers on the right, data stores last. A dead-letter
   queue sits directly under its queue.
-- Past five labelled edges, number the steps. The numeral sits in a circle on the edge's own line, clear of icons:
+- Number the steps when their order is the story. The numeral sits in a circle on the edge's own line, clear of icons:
 
 ```svg
 <circle cx="336" cy="200" r="8" fill="#232F3E"/>

@@ -11,9 +11,7 @@ unmodified. The layout rules combine AWS's own diagram conventions (group border
 and label placement) with the editorial discipline of Cathryn Lavery's `diagram-design`
 skill (4px grid, orthogonal edges, a density budget, a remove test before output).
 
-Use it when someone asks for an AWS architecture diagram, a diagram of a CDK app or
-stack, or a deployment or request-flow picture of something that runs on AWS. For a
-diagram with no AWS services in it, use a general diagram skill instead.
+For a diagram with no AWS services in it, use a general diagram skill instead.
 
 ## Icon terms and the local copy
 
@@ -53,7 +51,7 @@ They need Node 22+, and the first `fetch` needs `unzip`.
 2. **Decide the story.** One diagram answers one question: the request path, the data flow, the deploy path, or the
    network layout. The `<desc>` answers it.
 3. **Reduce.** Apply the density budget and the remove test below. If the picture needs subnets, more than one account
-   or Region, or more than 12 services, read `reference/complex.md` now.
+   or Region, over 12 nodes, or shows a whole system of several services or stacks, read `reference/complex.md` now.
 4. **Find icons:** `node $S/aws-icons.mjs fetch` (a no-op when a copy exists), then one `find` with every service in
    it, `node $S/aws-icons.mjs find lambda sqs "api-gateway"`, for the exact names.
 5. **Lay out.** Assign every node a column and a row, turn them into coordinates on the 4px grid, and write the source
@@ -227,10 +225,9 @@ group or a node 40px below its parent's top edge, clear of the parent's icon.
   To reach a lower row, leave from the side and turn down: the icon's name is under it.
 - Avoid crossings; if one is unavoidable, move a node before accepting it.
 - Label an edge when the request or the code names its mechanism or verb (`/api/*`,
-  `OAC`, `OIDC`, `writes`). Short, at most 14 characters. A label sits 8px above a
+  `OAC`, `OIDC`, `writes`, `OrderCreated`), at most 24 characters. It sits 8px above a
   horizontal segment on a paper-coloured mask rect, never on a group border: on an edge
-  that crosses a border, put it on the longer side. Past five labelled edges, number the steps
-  instead, as `reference/complex.md` shows.
+  that crosses a border, put it on the longer side. Number the steps only when their order is the story.
 
 **Colour**
 
@@ -245,8 +242,8 @@ group or a node 40px below its parent's top edge, clear of the parent's icon.
 
 ## Density budget and remove test
 
-- Target 6 to 9 service nodes, at most 12. At most 14 edges and 2 line styles.
-- Over that: split into an overview and details, as `reference/complex.md` describes, and say so.
+- One path or flow: 6 to 9 nodes, at most 12, with at most 14 edges and 2 line styles.
+- A whole system: a system sheet (`reference/complex.md`). Never drop facts to meet the budget above.
 - Before drawing, try to remove each node and edge:
   - A node nobody would ask about is plumbing. Remove it.
   - Two nodes that always act together are one node with a sublabel.
@@ -260,8 +257,8 @@ Draw services, not resources. `inventory.mjs` already leaves out roles, policies
 parameters and CDK's own helpers; put one back only when it is the story (a deploy role, cross-account trust,
 encryption). Then decide what its list can't:
 
-- Several Lambdas behind one API are one "AWS Lambda" node, sublabel "N handlers". Keep apart the ones with a
-  trigger of their own.
+- Several Lambdas behind one API are one "AWS Lambda" node, sublabel "N handlers". Keep apart, by name, the ones with
+  a trigger or a caller of their own.
 - One node per table, bucket or queue that plays its own role in the story, else one. Omit log and asset buckets.
 - "AWS WAF" goes in front of what it protects. Certificates and DNS records appear only in a DNS or TLS story.
 - A CDK pipeline (GitHub Actions or CodePipeline) is a separate deploy-path row: source, role, AWS CloudFormation.
