@@ -130,7 +130,7 @@ test('a group keeps its name at its top, and the lines straight, when they come 
   assert.ok(+name[1] - +box[1] < 32, `${name[1] - box[1]}px under the top`);
 });
 
-const NET = 'internet users "Internet" @0,1\nv vpc "VPC" {\n  lb lambda "Balancer" @1,1\n  svc card "Service" @2,1 {\n    task s3 "Task" @2,1\n  }\n  db dynamodb "Orders" @3,1\n}\ninternet -> lb "HTTPS :443"\nlb -> svc "HTTP :8080"\nsvc -> db "TCP :5432"\n';
+const NET = 'internet users "Internet" @0,1\nv vpc "VPC" {\n  lb lambda "Balancer" @1,1\n  svc card "Service" @2,1 {\n    task lambda "Task" @2,1\n  }\n  db dynamodb "Orders" @3,1\n}\ninternet -> lb "HTTPS :443"\nlb -> svc "HTTP :8080"\nsvc -> db "TCP :5432"\n';
 
 test('a way is drawn as a row under the map, with the labels of the lines it follows', () => {
   const { stderr, src } = draw(`${NET}way internet lb svc db`);
