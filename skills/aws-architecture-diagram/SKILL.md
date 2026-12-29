@@ -28,7 +28,7 @@ Add `--drawio` for an editable draw.io file (when the person will edit by hand),
 
 For an engineer who has not seen this system:
 
-- Every service that does something, by its name in the source, with the settings that matter under it: port, path, schedule, size, engine, key. Name each function that has its own trigger or caller.
+- Every service that does something, by its name in the source, with the settings that matter under it: port, path, schedule, size, engine, key. Name each function with its own trigger.
 - What a service contains, when that explains it: pipeline stages, target groups, task sets, queues with their dead letters.
 - Both Availability Zones, with subnets and address ranges, when a VPC is in the source.
 - What each line carries: event, path, verb, port. One flow per kind of traffic, each in its own colour.
@@ -63,11 +63,10 @@ ship -> table request "PutItem"
 
 - **Thing:** `id icon "Name" "line" "line" @column,row`. The icon is a service's usual short name (`lambda`, `s3`, `ecr`, `codebuild`,
   `step-functions`), or `user`, `users`, `client`, `internet`, `github`, `alb`, `nlb`, `nat`, `igw`, `endpoint`, `rule`.
-- **Card:** `id card "Name" "line" @c,r` is a plain box; `card:icon` has a service's icon. It may cover several places (`@2-4,5`),
-  as an event bus does.
+- **Card:** `id card "Name" "line" @c,r` is a plain box; `card:icon` has a service's icon. It may cover several places (`@2-4,5`).
 - **List:** `id list "orders" "what it does" @c,r {`, then its services without places, one a line, and `}`: a card with an icon, a name and one
   line on each row. Lines go to the list (`orders -> pricing sync "price"`).
-- **Box around things:** end the line with `{`, and close with `}`. Kinds: `cloud`, `account`, `region`, `vpc`, `az`, `public`, `private`
+- **Box around things:** end the line with `{`, and close with `}`. `cloud`, `account`, `region`, `vpc`, `az`, `public`, `private`
   (subnets), `sg`, `asg`, `datacenter`, `group` (a stack or a part), and `card` or `card:icon` (a pipeline with its stages, an ECS service
   with its tasks). A box fits what is in it; give it `@1-3,4-5` to make it larger, or when it is empty (then without braces).
 - **Line:** `a -> b flow "label" "second line"`, `<->` for both ways. Either end may be a box or card. It points away from the caller, and from a
@@ -109,7 +108,9 @@ Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits 
   Unless the source names the writer or reader endpoint, draw one line from outline to outline (`svc -> db`).
 - A VPC where every zone holds the same things and none needs an icon in each: no zones. Draw one subnet box, "2 isolated subnets, one in
   each zone", with each thing in it once. Use a card across both zones only beside things that do differ by zone.
-- **Several services or stacks that call each other, or over about 20 things: a `list` for each part,** no lines inside, about 4 rows:
+- **One thing goes through several services (an order, an upload, a message):** numbered steps, not a map. Read
+  `reference/journey.md` for that file.
+- **Other services or stacks that call each other, or over about 20 things: a `list` for each part,** no lines inside, about 4 rows:
   functions of one kind share a row ("4 event functions"). An API in front is a card across the row above (`@2-7,1`), a bus a card across the row
   below, a side system a list across the last row. Parts that call each other are neighbours; one with no line to the API or the bus
   shares a column with another (`@5,2` and `@5,3`). One line each way between part and bus, with event names.
@@ -118,8 +119,7 @@ Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits 
 
 They come from AWS once, to `~/.cache/aws-architecture-icons`; AWS gives no right to redistribute them. Never commit that folder,
 never recolour or redraw an icon, and use the closest official one when a service has none (`node $S/aws-icons.mjs find <word>`). If AWS's
-site is blocked, ask the person to allow `aws.amazon.com` and `d1.awsstatic.com`, or to download the package from
-https://aws.amazon.com/architecture/icons/ and set `AWS_ICONS_ZIP` to it.
+site is blocked, ask the person to allow `aws.amazon.com` and `d1.awsstatic.com`.
 
 ## Changes
 

@@ -203,7 +203,7 @@ function source(input, dark) {
   const swap = {
     '#232F3E': '#E6E6E6', '#5F6B7A': '#9A9A9A', '#FFFFFF': '#161616',
     '#0972D3': '#75B7F0', '#A21CAF': '#E39BEE', '#2E7D32': '#7CCB82', '#F2F6E8': '#1F2616', '#E6F6F7': '#12282A', '#F6F8FA': '#20242A',
-    '#007F80': '#3FBFC0', '#56740D': '#A3C644', '#C45500': '#F2924A', '#B01CB8': '#E086E6', '#C7162B': '#F58A97',
+    '#007F80': '#3FBFC0', '#56740D': '#A3C644', '#C45500': '#F2924A', '#B01CB8': '#E086E6', '#C7162B': '#F58A97', '#D5DBE1': '#3A4048',
   };
   const out = src.replace(/#[\dA-F]{6}\b/gi, (c) => swap[c.toUpperCase()] ?? c)
     .replace(/(<aws-icon\b[^>]*\bname=["'])([^"']+)/g, (_, lead, name) => lead + name.replace(/_Light$/, '_Dark').replace(/^(AWS-Cloud(?:-logo)?_32)$/, '$1_Dark'));
