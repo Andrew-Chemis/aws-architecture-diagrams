@@ -98,6 +98,8 @@ function place(doc, extra, widen = new Map()) {
     b.titleW = wide(b.lines[0] ?? '', NAME, true);
     b.head = b.lines.length ? 40 + LINE * Math.max(0, b.lines.length - 1) : PAD;
     if (b.kind === 'az') b.head = 32;
+    b.aisle = b.over && b.cells.c1 < b.cells.c2 && b.cells.r1 === b.cells.r2; // its title goes in the space between the zones
+    if (b.aisle && !GROUPS[b.kind][0]) b.head = PAD;
     b.head = up(b.head);
     for (const l of b.lines.slice(1)) b.titleW = Math.max(b.titleW, wide(l, SUB));
   }
@@ -141,14 +143,18 @@ function place(doc, extra, widen = new Map()) {
     }, (a, b, borders) => {
       const label = Math.max(0, ...doc.edges.filter((e) => across(e, a, b)).map(text));
       const slack = borders ? 0 : [a, b].map((c) => { const w = Math.max(48, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w)); return leaves.some((l) => l.type === 'card' && l.cells.c1 === c) ? 0 : (w - 48) / 2; }).reduce((x, y) => x + y);
-      // Lines between outlines run down the space between two zones, with their labels.
-      const aisle = borders && boxes.some((o) => o.over && o.cells.c1 <= a && o.cells.c2 >= b && doc.edges.some((e) => [e.from, e.to].includes(o.id)));
-      return Math.max(aisle ? 128 : borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
+      // The space between two zones holds the titles of the outlines across them, and lines with their labels.
+      const aisle = borders && Math.max(0, ...boxes.filter((o) => o.aisle && o.cells.c1 <= a && o.cells.c2 >= b).map((o) => Math.max(128, o.titleW + 32)));
+      return Math.max(aisle || (borders ? 32 : 40), label ? label + 36 - slack : 0) + extra;
     });
     let grew = false;
     for (const b of boxes) { // a title must fit in its box
-      const first = cols.get(b.cells.c1), short = b.over ? b.titleW - (first.hi - first.lo) : 0; // an outline's title stays in its first column
-      if (short > 0) { widen.set(b.cells.c1, first.hi - first.lo + short); grew = true; }
+      // A subnet's title needs room beside a line that comes down to something in it.
+      const under = b.type !== 'card' && GROUPS[b.kind][0] && leaves.find((l) => l.type === 'node' && l.cells.c1 === l.cells.c2 && l.cells.r1 === b.cells.r1 && isIn(l, b) && doc.edges.some((e) => e.to === l.id && doc.items.get(e.from).cells.r2 < l.cells.r1 && same(e, 'c1', 'c2')));
+      if (under) {
+        const x = cols.get(under.cells.c1).axis, beside = Math.max(x - cols.get(b.cells.c1).lo + reach(b, 'c1'), cols.get(b.cells.c2).hi + reach(b, 'c2') - x), short = b.titleW + 68 - beside;
+        if (short > 0) { const c = b.cells.c2, t = cols.get(c); widen.set(c, t.hi - t.lo + short * (c === under.cells.c1 ? 2 : 1)); grew = true; }
+      }
       const have = cols.get(b.cells.c2).hi - cols.get(b.cells.c1).lo + reach(b, 'c1') + reach(b, 'c2'), need = b.titleW + 64;
       if (need > have) { const c = b.cells.c2, t = cols.get(c); widen.set(c, t.hi - t.lo + need - have); grew = true; }
     }
@@ -210,6 +216,7 @@ const textBox = (n) => ({ x0: n.cx - n.textW / 2, y0: n.cy + 28, x1: n.cx + n.te
 function titleBox(b, lines = []) {
   if (b.title && !lines.length) return b.title;
   const { x0, y0, x1, y1 } = b.rect;
+  if (b.aisle) return (b.title = { x0: b.axisX - b.titleW / 2 - 4, y0: y1 - 32, x1: b.axisX + b.titleW / 2 + 4, y1: y1 - 8, side: 'middle' });
   if (b.head <= PAD) return (b.title = { x0, y0, x1: x0, y1: y0, side: 'start' });
   const w = b.titleW + 20 + (b.type === 'group' && GROUPS[b.kind][0] ? 32 : 0), h = b.head - 8, spots = [{ x0, y0, x1: x0 + (b.type === 'card' && b.icon ? w + 32 : w), y1: y0 + h, side: 'start' }, { x0: x1 - w, y0, x1, y1: y0 + h, side: 'end' }, { x0, y0: y1 - h, x1: x0 + w, y1, side: 'start', low: true }];
   const free = spots.find((s) => ![...(b.cards || []), ...lines].some((c) => meets(s, c)));
@@ -240,7 +247,7 @@ function lay(doc) {
     const edges = doc.edges.map((e) => ({ ...e, a: doc.items.get(e.from), b: doc.items.get(e.to) }));
     for (const e of edges) e.ports = [ports(e.a), ports(e.b)];
     const things = leaves.flatMap((l) => (l.type === 'card' ? [grow(l.rect, 7)] : [grow(iconBox(l), 7), grow(textBox(l), 5)]));
-    const headed = boxes.filter((b) => b.head > PAD), body = (i) => i.rect ?? iconBox(i);
+    const headed = boxes.filter((b) => b.head > PAD || (b.aisle && b.lines.length)), body = (i) => i.rect ?? iconBox(i);
     const holds = (e, b) => isIn(e.a, b) || isIn(e.b, b);
     // Lines pay to run through a group's title, which can move out of their way; where it can't, a second round keeps them off it.
     let paths, titles, firm = headed.filter((b) => b.type === 'card' || b.over);
@@ -312,9 +319,9 @@ export function svg(doc, laid, iconOf, mainColor) {
     const [icon, stroke, dash, fill] = b.type === 'card' ? [b.icon && iconOf(b), b.color ?? (b.icon ? mainColor(iconOf(b)) : '#7D8998'), null, '#FFFFFF'] : GROUPS[b.kind];
     rect(b.rect, b.type === 'card' ? 'card' : b.over ? 'over' : '', (!b.over && fill) || 'none', b.color ?? stroke, dash);
     const at = titleBox(b), pad = icon ? 40 : 12;
-    if (icon) out.push(`  <aws-icon name="${icon}" x="${at.side === 'end' ? at.x1 - 32 : at.x0}" y="${at.low ? at.y1 - 32 : at.y0}" size="32"/>`);
-    const tx = at.side === 'end' ? at.x1 - pad : at.x0 + pad;
-    b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : 21) + LINE * k, l, at.side === 'end' ? ' text-anchor="end"' : ''));
+    if (icon) out.push(`  <aws-icon name="${icon}" x="${b.aisle ? b.rect.x0 : at.side === 'end' ? at.x1 - 32 : at.x0}" y="${b.aisle ? b.rect.y0 : at.low ? at.y1 - 32 : at.y0}" size="32"/>`);
+    const tx = at.side === 'middle' ? b.axisX : at.side === 'end' ? at.x1 - pad : at.x0 + pad;
+    b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : 21) + LINE * k, l, at.side === 'start' ? '' : ` text-anchor="${at.side}"`));
   }
   for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
   for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${e.from} -> ${e.to}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a${doc.flows.indexOf(e.style)})"` : ''}/>`);

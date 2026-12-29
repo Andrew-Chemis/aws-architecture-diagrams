@@ -83,7 +83,8 @@ Columns and rows are numbered cells, as wide as what is in them; numbers may be 
 - A deploy pipeline is its own row above what it deploys. What a stage writes to goes in the row under it, in its column.
 - A VPC with two zones: the zones side by side, a row for each tier (public, application, data), traffic running down. Each zone gets its own
   icon of what runs there (load balancer node, task, instance, database), and an empty `sg`, `asg` or `group` across both draws the outline
-  round them. Lines join the outlines, not the icons. NAT gateways go in the outer columns:
+  round them. Lines run icon to icon, once in each zone: the internet gateway has an arrow to the
+  load balancer in each. NAT gateways go in the outer columns:
 
   ```
   igw igw "Internet gateway" @2-3,1
@@ -99,11 +100,14 @@ Columns and rows are numbered cells, as wide as what is in them; numbers may be 
   az2 az "Availability Zone 2" { ... the same in columns 3 and 4, the outer one for its NAT gateway ... }
   lb sg "Load balancer group" @2-3,2
   svc sg "Service group" @2-3,3
-  igw -> lb request "HTTPS :443"
-  lb -> svc request "HTTP :8080"
+  igw -> lb1 request "HTTPS :443"
+  igw -> lb2 request "HTTPS :443"
+  lb1 -> task1 request "HTTP :8080"
+  lb2 -> task2 request "HTTP :8080"
   ```
 
-  Where the source doesn't say which zone something is in, say so in a `note`. For one service drawn once, use a card across both zones instead.
+  A `note` says what the straight lines hide: a load balancer reaches targets in both zones, every task writes to the one database writer,
+  and which zone something is in when the source doesn't say. For one service drawn once, use a card across both zones instead.
 - Many services on one bus: the services side by side in a row, the bus a card under them across all their columns.
 - Over about 45 things, draw an overview and one picture per part.
 
