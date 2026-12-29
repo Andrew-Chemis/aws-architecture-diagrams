@@ -116,17 +116,24 @@ export function svg(doc, iconOf) {
     area = under && best && best[1] - best[0] >= first ? { x0: best[0], x1: best[1], y: low } : { x0: M, x1: right, below: true };
   }
   const sideH = Math.max(0, ...asides.filter(Boolean).map(asideH));
-  let tableH = 0, cells = [];
+  let tableH = 0, halves = [];
   if (table) {
-    const last = area.x1 - area.x0 - 2 * PAD - natural.slice(0, -1).reduce((a, b) => a + b, 0);
-    cells = table.rows.map((r) => r.map((c, k) => (k === r.length - 1 ? wrap(c, last, TEXT) : [c])));
-    tableH = up(60 + cells.reduce((n, r) => n + 12 + 16 * r.at(-1).length, 0) + 4, 4);
+    const fixed = natural.slice(0, -1).reduce((a, b) => a + b, 0), room = area.x1 - area.x0 - 2 * PAD, half = Math.floor((room - 2 * PAD) / 8) * 4;
+    const set = (list, width) => list.map((r) => r.map((c, k) => (k === r.length - 1 ? wrap(c, width - fixed, TEXT) : [c]))), high = (list) => list.reduce((n, r) => n + 12 + 16 * r.at(-1).length, 0);
+    const whole = set(table.rows, room), mid = Math.ceil(table.rows.length / 2);
+    halves = [{ x: 0, w: room, cells: whole }];
+    // A long table under a wide row of steps stands in two halves side by side, when that makes it at least a third lower.
+    if (area.below && table.rows.length > 5 && half - fixed >= 160) {
+      const two = [set(table.rows.slice(0, mid), half), set(table.rows.slice(mid), half)];
+      if (Math.max(...two.map(high)) * 3 <= high(whole) * 2) halves = two.map((cells, k) => ({ x: k * (room - half), w: half, cells }));
+    }
+    tableH = up(60 + Math.max(...halves.map((h) => high(h.cells))) + 4, 4);
     if (area.below) area.y = under ? low + up(sideH, 4) + 24 : low;
   }
   const asideTall = up(Math.max(sideH, table && !area.below ? tableH : 0), 4);
   asides.forEach((a, k) => {
     if (!a) return;
-    rect(X[k], low, w, asideTall, '#F2F6E8', COLORS.green);
+    rect(X[k], low, w, up(asideH(a), 4), '#F2F6E8', COLORS.green);
     text(X[k] + PAD, low + 23, a.name, NAME, { bold: true });
     let ay = low + 36;
     for (const r of a.parts.flatMap((p) => p.rows)) { row(r, X[k] + PAD, ay); ay += ROW; }
@@ -138,16 +145,18 @@ export function svg(doc, iconOf) {
     y = low + asideTall;
   });
   if (table) {
-    const h = area.below ? tableH : asideTall, x = area.x0 + PAD, end = area.x1 - PAD;
-    const at = natural.map((_, c) => x + natural.slice(0, c).reduce((a, b) => a + b, 0));
+    const h = area.below ? tableH : asideTall;
     rect(area.x0, area.y, area.x1 - area.x0, h, '#FFFFFF', '#7D8998');
-    text(x, area.y + 23, table.name, NAME, { bold: true });
-    table.head.forEach((c, k) => text(at[k], area.y + 48, c, TEXT, { fill: MUTED }));
-    let ry = area.y + 56;
-    for (const r of cells) {
-      out.push(`  <rect x="${x}" y="${ry}" width="${end - x}" height="1" fill="#D5DBE1"/>`);
-      r.forEach((c, k) => c.forEach((l, j) => text(at[k], ry + 18 + 16 * j, l, TEXT, { bold: !k, fill: k ? INK : COLORS.purple })));
-      ry += 12 + 16 * r.at(-1).length;
+    text(area.x0 + PAD, area.y + 23, table.name, NAME, { bold: true });
+    for (const half of halves) {
+      const x = area.x0 + PAD + half.x, at = natural.map((_, c) => x + natural.slice(0, c).reduce((a, b) => a + b, 0));
+      table.head.forEach((c, k) => text(at[k], area.y + 48, c, TEXT, { fill: MUTED }));
+      let ry = area.y + 56;
+      for (const r of half.cells) {
+        out.push(`  <rect x="${x}" y="${ry}" width="${half.w}" height="1" fill="#D5DBE1"/>`);
+        r.forEach((c, k) => c.forEach((l, j) => text(at[k], ry + 18 + 16 * j, l, TEXT, { bold: !k, fill: k ? INK : COLORS.purple })));
+        ry += 12 + 16 * r.at(-1).length;
+      }
     }
     y = Math.max(y, area.y + h);
   }

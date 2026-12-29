@@ -22,7 +22,7 @@ function random(seed) {
     if (r() < 0.4) out.push(`aside "${say(3)}" "${say(5)}" {`, rows(4), r() < 0.5 ? `  note "${say(12)}"` : '', '}');
     if (k < steps - 1) out.push(`then ${['eventbridge ', 'sqs ', 'lambda ', ''][to(4)]}"${say(5)}"`);
   }
-  if (r() < 0.7) out.push('table "Other events" "Event" "From" "Starts" {', ...Array.from({ length: 1 + to(6) }, () => `  "${say(3)}" "${say(2)}" "${say(20)}"`), '}');
+  if (r() < 0.7) out.push('table "Other events" "Event" "From" "Starts" {', ...Array.from({ length: 1 + to(14) }, () => `  "${say(3)}" "${say(2)}" "${say(20)}"`), '}');
   if (r() < 0.7) out.push(`note "${say(30)}"`);
   return out.join('\n');
 }
@@ -57,6 +57,19 @@ test('text stays in the card it belongs to', () => all(({ src, doc }, at) => {
     assert.ok(home.length && home.every((c) => end <= c.x + c.w), `${at}: "${t.text}"`);
   }
   assert.equal(items.filter((i) => i.tag === 'aws-icon').length, pictured(doc).length, at);
+}));
+
+test('a long table under a wide row of steps stands in two halves, with every row once', () => {
+  const rows = (n) => Array.from({ length: n }, (_, k) => `  "Event ${k}" "orders" "tells the customer"`).join('\n');
+  const steps = Array.from({ length: 5 }, (_, k) => `step "Step ${k}" {\n  lambda "Fn"\n}`).join('\nthen "next"\n');
+  const heads = (n) => { const { doc, errors } = read(`${steps}\ntable "Everything else" "Event" "From" "Does" {\n${rows(n)}\n}`); assert.deepEqual(errors, []); const src = svg(doc, () => 'x'); for (let k = 0; k < n; k++) assert.equal(src.split(`>Event ${k}<`).length, 2); return src.split('>From<').length - 1; };
+  assert.deepEqual([heads(4), heads(12)], [1, 2]);
+});
+
+test('what a step calls is as high as what is in it', () => all(({ src, doc }, at) => {
+  const green = parse(src).items.filter((i) => i.tag === 'rect' && i.a.fill === '#F2F6E8');
+  const asides = doc.steps.filter((s) => s.aside).map((s) => s.aside);
+  green.forEach(({ a }, k) => assert.ok(+a.height <= 56 + 40 * asides[k].parts.flatMap((p) => p.rows).length + 16 * asides[k].note.length, at));
 }));
 
 test('a file that cannot be drawn says what to write instead', () => {
