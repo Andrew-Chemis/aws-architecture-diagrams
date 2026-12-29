@@ -163,17 +163,23 @@ export function structure({ items, look }) {
     const tx = +t.a.x, ty = +t.a.y;
     nodes.find((n) => Math.abs(n.x + n.s / 2 - tx) <= 2 && ty > n.y + n.s && ty <= n.y + n.s + 56)?.labels.push(t);
   }
+  for (const t of items.filter((i) => i.tag === 'text' && /\bname from\b/.test(i.a.class))) nodes.find((n) => +t.a.x > n.x + n.s && +t.a.x < n.x + n.s + 120 && +t.a.y > n.y && +t.a.y < n.y + n.s)?.labels.push(t); // a name beside its icon
   for (const n of nodes) if (n.labels.length) n.shown = n.labels.map((t) => t.text).join(', ');
   // A line may also end under a node's last line of text.
   const under = (n, [x, y]) => n.labels.length && Math.abs(x - n.x - n.s / 2) <= n.s / 2 && y > n.y + n.s && y <= Math.max(...n.labels.map((t) => +t.a.y)) + NODE_REACH + 4;
   const at = (p) => nodes.find((n) => near(p, box(n.x, n.y, n.s, n.s), NODE_REACH)) ?? nodes.find((n) => under(n, p));
   const boxes = [];
-  for (const it of items.filter((i) => i.tag === 'rect' && ![undefined, 'none'].includes(look(i.a).stroke))) {
+  for (const it of items.filter((i) => i.tag === 'rect' && !/\btag\b/.test(i.a.class) && ![undefined, 'none'].includes(look(i.a).stroke))) {
     const area = box(+it.a.x, +it.a.y, +it.a.width, +it.a.height), from = list(it.a.from);
     const held = nodes.filter((n) => near([n.x, n.y], area, 0) && near([n.x + n.s, n.y + n.s], area, 0));
     const corner = held.find((n) => n.x === area.x0 && n.y === area.y0);
     if (corner && !from.length) corner.area = area;
     boxes.push({ area, node: from.length ? { it, area, x: area.x0, y: area.y0, labels: [], from, shown: from.join(', ') } : corner ?? (new Set(held.map((n) => n.it.a.name)).size === 1 ? held[0] : undefined) });
+  }
+  // The small box round an outline's name is part of the outline.
+  for (const { a } of items.filter((i) => i.tag === 'rect' && /\btag\b/.test(i.a.class))) {
+    const area = box(+a.x, +a.y, +a.width, +a.height), y = (area.y0 + area.y1) / 2;
+    boxes.push({ area, node: boxes.find((b) => b.area.y1 === y && b.area.x0 < area.x0 && b.area.x1 > area.x1)?.node });
   }
   boxes.sort((a, b) => (a.area.x1 - a.area.x0) * (a.area.y1 - a.area.y0) - (b.area.x1 - b.area.x0) * (b.area.y1 - b.area.y0));
   const atBox = ([x, y]) => boxes.find(({ area: b }) => near([x, y], b, GROUP_REACH) && !(x > b.x0 + GROUP_REACH && x < b.x1 - GROUP_REACH && y > b.y0 + GROUP_REACH && y < b.y1 - GROUP_REACH))?.node;
@@ -195,6 +201,7 @@ function source(input, dark) {
   const swap = {
     '#232F3E': '#E6E6E6', '#5F6B7A': '#9A9A9A', '#FFFFFF': '#161616',
     '#0972D3': '#75B7F0', '#A21CAF': '#E39BEE', '#2E7D32': '#7CCB82', '#F2F6E8': '#1F2616', '#E6F6F7': '#12282A', '#F6F8FA': '#20242A',
+    '#007F80': '#3FBFC0', '#56740D': '#A3C644', '#C45500': '#F2924A', '#B01CB8': '#E086E6', '#C7162B': '#F58A97',
   };
   const out = src.replace(/#[\dA-F]{6}\b/gi, (c) => swap[c.toUpperCase()] ?? c)
     .replace(/(<aws-icon\b[^>]*\bname=["'])([^"']+)/g, (_, lead, name) => lead + name.replace(/_Light$/, '_Dark').replace(/^(AWS-Cloud(?:-logo)?_32)$/, '$1_Dark'));
@@ -262,7 +269,7 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
       const stroke = c.stroke.toUpperCase(), card = cls.includes('card');
       if (card && (!c.fill || c.fill === 'none')) problems.push(`the card at ${x},${y} needs a fill: it hides the borders behind it`);
       // The VPC's purple; and the orange of Auto Scaling and red of security groups, which AWS draws across subnets.
-      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', spans: cls.includes('over') || ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
+      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', spans: ['over', 'zone', 'tag'].some((k) => cls.includes(k)) || ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
     },
     circle(a) {
       found.dots.push({ what: `the circle at ${a.cx},${a.cy}`, box: box(a.cx - a.r, a.cy - a.r, 2 * a.r, 2 * a.r) });

@@ -109,6 +109,7 @@ function edgePairs({ edges }, { problems, notes }) {
     for (const s of a.segs) for (const t of b.segs) {
       if (s.axis === null || t.axis === null) continue;
       if (s.axis !== t.axis) cross ||= t.at > s.lo && t.at < s.hi && s.at > t.lo && s.at < t.hi;
+      else if (s.at === t.at && String(a.pts[0]) === String(b.pts[0]) && String(a.pts[1]) === String(b.pts[1])) continue; // one line that forks
       else if (Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > 16) gap = Math.min(gap, Math.abs(s.at - t.at));
     }
     if (gap < 16) problems.push(`${a.what} and ${b.what} run ${gap ? `${gap}px apart` : 'on top of each other'}; keep 16px between them`);

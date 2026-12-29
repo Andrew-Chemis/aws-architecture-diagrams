@@ -12,7 +12,7 @@ import { route } from '../skills/aws-architecture-diagram/scripts/route.mjs';
 const skill = new URL('../skills/aws-architecture-diagram/', import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-draw-')), icons = path.join(tmp, 'icons');
 fs.mkdirSync(icons);
-for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48', 'Arch_Elastic-Load-Balancing_48', 'Res_Users_48_Light', 'Res_Amazon-VPC_NAT-Gateway_48',
+for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48', 'Arch_Elastic-Load-Balancing_48', 'Res_Users_48_Light', 'Res_Amazon-VPC_NAT-Gateway_48', 'Res_Amazon-VPC_Internet-Gateway_48',
   'AWS-Cloud-logo_32', 'AWS-Cloud-logo_32_Dark', 'Res_Users_48_Dark', 'Virtual-private-cloud-VPC_32', 'Public-subnet_32', 'Private-subnet_32'])
   fs.writeFileSync(path.join(icons, `${name}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
 
@@ -56,6 +56,22 @@ test('an empty group over things in two zones is an outline round them', () => {
   assert.equal(src.match(/class="over"/g).length, 2);
   assert.ok(src.indexOf('class="over"') > src.lastIndexOf('#E6F6F7'), 'the outlines are drawn over the subnets');
   for (const [, d] of src.matchAll(/class="edge[^>]* from="[^>]* d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
+});
+
+test('a gateway above two zones sits on the VPC border, forks to both, and the outlines carry small names', () => {
+  const zone = (k, c) => `  z${k} az "Zone ${k}" {\n    p${k} public "Public" "10.0.${k}.0/24" {\n      n${k} elb "Node ${k}" @${c},2\n    }\n    q${k} private "App" {\n      t${k} lambda "Task ${k}" @${c},3\n    }\n  }\n`;
+  const { stderr, src, seen } = draw(`users users "Customers" @1-2,0\nvpc vpc "VPC" {\n  igw igw "Gateway" @1-2,1\n${zone(1, 1)}${zone(2, 2)}  svc group "Service" "sg:ServiceGroup" @1-2,3\n}\nusers -> igw "HTTPS"\nigw -> n1 "HTTPS"\nigw -> n2 "HTTPS"\nn1 -> svc\nn2 -> svc`);
+  assert.equal(stderr, '');
+  assert.deepEqual(names(seen).toSorted(), ['Customers > Gateway', 'Gateway > Node 1', 'Gateway > Node 2', 'Node 1 > Task 1', 'Node 2 > Task 1'].toSorted());
+  const [one, two] = ['n1', 'n2'].map((n) => src.match(new RegExp(`from="igw -> ${n}" d="(M\\S+ \\S+)`))[1]);
+  assert.equal(one, two, 'both lines start as one');
+  assert.equal(src.match(/>HTTPS</g).length, 1, 'the fork does not repeat the label of the line that comes in');
+  const at = (re) => { const m = src.match(re); return m.slice(1).map(Number); };
+  const [vpcY] = at(/y="(\d+)"[^>]*stroke="#8C4FFF"/), [zoneY] = at(/class="zone"[^>]* y="(\d+)"/), [gateY] = at(/Internet-Gateway_48" x="\d+" y="(\d+)"/);
+  assert.ok(zoneY < vpcY && gateY < vpcY && gateY + 48 > vpcY);
+  assert.match(src, /class="tag"/);
+  assert.match(src, /fill="#C7162B">ServiceGroup</);
+  assert.match(src, /Red names are security groups/);
 });
 
 test('--drawio and --dark work from a layout file', () => {

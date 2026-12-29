@@ -83,32 +83,32 @@ Columns and rows are numbered cells, as wide as what is in them; numbers may be 
 - Put what a line joins in the same row or column with nothing between them, so the line is straight. A line can't pass through a thing.
 - A deploy pipeline is its own row above what it deploys. What a stage writes to goes in the row under it, in its column.
 - A VPC with two zones: the zones side by side, a row for each tier (public, application, data), traffic running down. Each zone gets its own
-  icon of what runs there (load balancer node, task, instance, database), and an empty `sg`, `asg` or `group` across both draws the outline
-  round them. Lines run icon to icon, once in each zone: the internet gateway has an arrow to the
-  load balancer in each. NAT gateways go in the outer columns:
+  icon of what runs there (load balancer node, task, instance, database). An empty `group` across both outlines the service they belong to,
+  with its security group as `"sg:name"`. The internet gateway is in the row above and has an arrow to each load balancer icon. NAT
+  gateways go in the outer columns:
 
   ```
   igw igw "Internet gateway" @2-3,1
   az1 az "Availability Zone 1" {
-    pub1 public "Public 10.0.0.0/24" {
-      nat1 nat "NAT gateway" @1,2
-      lb1 alb "orders-alb" "node" @2,2
+    pub1 public "Public" "10.0.0.0/24" {
+      nat1 nat "NAT" @1,2
+      lb1 alb "orders-alb" @2,2
     }
-    app1 private "App 10.0.2.0/24" @1-2,3 {
-      task1 fargate "orders" "512 CPU, 1 GB" @2,3
+    app1 private "App" "10.0.2.0/24" @1-2,3 {
+      task1 fargate "Task" "512 CPU, 1 GB" @2,3
     }
   }
-  az2 az "Availability Zone 2" { ... the same in columns 3 and 4, the outer one for its NAT gateway ... }
-  lb sg "Load balancer group" @2-3,2
-  svc sg "Service group" @2-3,3
-  igw -> lb1 request "HTTPS :443"
-  igw -> lb2 request "HTTPS :443"
+  az2 az "Availability Zone 2" { ... the same in columns 3 and 4, NAT in 4 ... }
+  lb group "Application Load Balancer" "sg:LoadBalancerGroup" @2-3,2
+  svc group "Fargate service" "sg:ServiceGroup" @2-3,3
+  igw -> lb1 request
+  igw -> lb2 request
   lb1 -> task1 request "HTTP :8080"
   lb2 -> task2 request "HTTP :8080"
   ```
 
   A `note` says what the straight lines hide: a load balancer reaches targets in both zones, and which zone something is in when the
-  source doesn't say. A line to a database cluster ends at its outline unless the source says writer or reader.
+  source doesn't say. A line to a database cluster ends at its outline (`task1 -> db`) unless the source says writer or reader.
 - A VPC where every zone holds the same things and none needs an icon in each: no zones. Draw one subnet box, "2 isolated subnets, one in
   each zone", with each thing in it once. Use a card across both zones only beside things that do differ by zone.
 - Many services on one bus: the services side by side in a row, the bus a card under them across all their columns.
