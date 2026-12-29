@@ -163,7 +163,7 @@ export function structure({ items, look }) {
     const tx = +t.a.x, ty = +t.a.y;
     nodes.find((n) => Math.abs(n.x + n.s / 2 - tx) <= 2 && ty > n.y + n.s && ty <= n.y + n.s + 56)?.labels.push(t);
   }
-  for (const t of items.filter((i) => i.tag === 'text' && /\bname from\b/.test(i.a.class))) nodes.find((n) => +t.a.x > n.x + n.s && +t.a.x < n.x + n.s + 120 && +t.a.y > n.y && +t.a.y < n.y + n.s)?.labels.push(t); // a name beside its icon
+  for (const t of items.filter((i) => i.tag === 'text' && /\b(name|sub) from\b/.test(i.a.class))) nodes.find((n) => +t.a.x > n.x + n.s && +t.a.x < n.x + n.s + 120 && +t.a.y > n.y && +t.a.y < n.y + n.s)?.labels.push(t); // a name beside its icon
   for (const n of nodes) if (n.labels.length) n.shown = n.labels.map((t) => t.text).join(', ');
   // A line may also end under a node's last line of text.
   const under = (n, [x, y]) => n.labels.length && Math.abs(x - n.x - n.s / 2) <= n.s / 2 && y > n.y + n.s && y <= Math.max(...n.labels.map((t) => +t.a.y)) + NODE_REACH + 4;
@@ -183,8 +183,10 @@ export function structure({ items, look }) {
   }
   boxes.sort((a, b) => (a.area.x1 - a.area.x0) * (a.area.y1 - a.area.y0) - (b.area.x1 - b.area.x0) * (b.area.y1 - b.area.y0));
   const atBox = ([x, y]) => boxes.find(({ area: b }) => near([x, y], b, GROUP_REACH) && !(x > b.x0 + GROUP_REACH && x < b.x1 - GROUP_REACH && y > b.y0 + GROUP_REACH && y < b.y1 - GROUP_REACH))?.node;
+  // A line that ends at the side of a list, level with a row of it, ends at that row.
+  const atRow = ([x, y]) => nodes.find((n) => n.s === 32 && n.y + 16 === y && boxes.some(({ area: b }) => near([n.x, n.y], b, -4) && [b.x0, b.x1].some((v) => Math.abs(v - x) <= GROUP_REACH)));
   const lines = items.filter((i) => i.tag === 'path' || i.tag === 'line').map((it) => ({ it, pts: edgePoints(it.tag, it.a) })).filter((e) => e.pts.length > 1);
-  for (const e of lines) Object.assign(e, { segs: segments(e.pts), from: at(e.pts[0]) ?? atBox(e.pts[0]), to: at(e.pts.at(-1)) ?? atBox(e.pts.at(-1)) });
+  for (const e of lines) Object.assign(e, { segs: segments(e.pts), from: at(e.pts[0]) ?? atRow(e.pts[0]) ?? atBox(e.pts[0]), to: at(e.pts.at(-1)) ?? atRow(e.pts.at(-1)) ?? atBox(e.pts.at(-1)) });
   // A branch that ends on another edge goes where that edge goes, and one that starts there comes from where it comes.
   const branch = (e, side, p) => lines.find((o) => o !== e && o[side] && o.segs.some((s) => near(p, s.box, 4)))?.[side];
   const edges = lines.map((e) => ({ ...e, from: e.from ?? branch(e, 'from', e.pts[0]), to: e.to ?? branch(e, 'to', e.pts.at(-1)) }));
@@ -253,10 +255,11 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
       const [x, y, s] = [+a.x, +a.y, +a.size], what = a.name || 'an icon with no name';
       if (![x, y, s].every(Number.isFinite)) return problems.push(`${what}: x, y and size are required`);
       if (offGrid(x, y, s)) problems.push(`${what}: x=${x} y=${y} size=${s} is off the 4px grid`);
+      const listed = s === 32 && found.groups.some((g) => g.card && near([x, y], g.box, 0)); // a row of a list
       const heads = s === 32 && found.groups.some((g) => g.box.x0 === x && g.box.y0 === y); // a service that names a box, as a group icon does
-      if (/^(Arch|Res)_/.test(what) && s !== 48 && s !== 64 && !heads) problems.push(`${what}: service and resource icons render at 48 or 64, or at 32 in the top-left corner of a box`);
+      if (/^(Arch|Res)_/.test(what) && s !== 48 && s !== 64 && !heads && !listed) problems.push(`${what}: service and resource icons render at 48 or 64, or at 32 in the top-left corner of a box or in a list`);
       const onVpcBorder = /^Res_Amazon-VPC_(Internet-Gateway|VPN-Gateway|Endpoints)_/.test(what);
-      found.icons.push({ what, corner: heads || !/^(Arch|Res)[_-]/.test(what), onVpcBorder, box: box(x, y, s, s) });
+      found.icons.push({ what, corner: heads || !/^(Arch|Res)[_-]/.test(what), onVpcBorder, listed: listed && !heads, box: box(x, y, s, s) });
     },
     rect(a, c, cls) {
       const [x, y, w, h] = [+a.x, +a.y, +a.width, +a.height];
@@ -454,8 +457,8 @@ export function drawio(input, output, flags) {
         const l = look(t.a);
         return `<div style="font-size:${num(l['font-size'], 12)}px;font-weight:${l['font-weight'] || 400};color:${l.fill || '#232F3E'}">${esc(t.text)}</div>`;
       }).join('');
-      const style = `shape=image;image=data:image/svg+xml,${data};aspect=fixed;imageAspect=1;html=1;verticalLabelPosition=bottom;verticalAlign=top;` +
-        `labelPosition=center;align=center;spacingTop=2;whiteSpace=nowrap;${font}`;
+      const style = `shape=image;image=data:image/svg+xml,${data};aspect=fixed;imageAspect=1;html=1;${/\bfrom\b/.test(node.labels[0]?.a.class) ? 'verticalLabelPosition=middle;verticalAlign=middle;labelPosition=right;align=left;spacingLeft=8;' : 'verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;spacingTop=2;'}` +
+        `whiteSpace=nowrap;${font}`;
       const at = [node.x, node.y, node.s, node.s];
       return vertex(node.id, esc(label), style, at, around(...at));
     },

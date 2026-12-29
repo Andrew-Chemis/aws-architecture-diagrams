@@ -1,6 +1,6 @@
 // layout.mjs: what a reader would see as a fault in a drawn diagram, from its shapes alone.
 // It knows nothing of SVG or draw.io: `lint` in aws-icons.mjs turns a source into these shapes, all in canvas pixels.
-//   icons   { what, box, corner, onVpcBorder }    corner: a group's own icon, not a node; onVpcBorder: AWS draws it across that border
+//   icons   { what, box, corner, listed, onVpcBorder }    corner: a group's own icon, not a node; listed: a row of a list; onVpcBorder: AWS draws it across that border
 //   groups  { what, box, isVpc, isZone, spans, card }     spans: AWS draws it across other groups; card: a filled box drawn over them
 //   labels  { what, box, text, fill, onEdge, ofNode }
 //   edges   { what, pts, segs }                   segs: from `segment`
@@ -134,7 +134,7 @@ function overlaps({ icons, groups, labels, dots, paper }, { problems, notes }) {
 }
 
 function density({ icons }, { notes }) {
-  const nodes = icons.filter((i) => !i.corner).length;
+  const nodes = icons.filter((i) => !i.corner && !i.listed).length;
   if (nodes > 45) notes.push(`${nodes} nodes; over 45, split the picture`);
 }
 

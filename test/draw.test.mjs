@@ -104,3 +104,20 @@ test('the router goes round what is solid, and says so when there is no way', ()
   assert.ok(go([{ x0: 100, x1: 140, y0: 40, y1: 160 }]).some(([, y]) => y < 40));
   assert.equal(go([{ x0: 100, x1: 140, y0: 0, y1: 160 }]), null);
 });
+
+test('a list draws its services as rows, and lines go to the list or to one row of it', () => {
+  const r = draw('users users "Users" @0,1\na list "orders" "order status" @1,1 {\n  api lambda "OrdersApi" "GET /orders"\n  tab dynamodb "Orders"\n}\nb list "billing" @2,1 {\n  bill lambda "Bill"\n}\nbus card:lambda "Bus" "all events" @1-2,2\nusers -> a\ntab -> b "charge"\na -> bus "OrderCreated" "OrderChanged"\nbus -> a "BillPaid"\nbus -> b "OrderCreated"');
+  assert.equal(r.status, 0, r.stderr);
+  const { src } = r;
+  assert.equal(src.match(/size="32"/g).length, 3);
+  const rows = [...src.matchAll(/<aws-icon[^>]* x="(\d+)" y="(\d+)" size="32"/g)].map((m) => [+m[1], +m[2]]);
+  assert.equal(rows[0][0], rows[1][0]);
+  assert.equal(rows[1][1] - rows[0][1], 40);
+  const path = src.match(/from="tab -> b" d="M\d+ (\d+)/);
+  assert.equal(+path[1], rows[1][1] + 16, 'the line leaves level with its row');
+  assert.doesNotMatch(r.stdout + r.stderr, /tight|crosses|step in it/);
+});
+
+test('a list refuses a place or a box inside it', () => {
+  assert.match(draw('a list "orders" @1,1 {\n  api lambda "Api" @2,2\n}').stderr, /line 2: "api" is in a list/);
+});

@@ -80,6 +80,12 @@ test('the zones are close together, and the outlines carry their names in small 
   for (const id of ['lb', 'svc']) assert.ok(r.src.includes(`>${r.doc.items.get(id).lines[0]}</text>`));
 }));
 
+test('the zones are equally wide, and what stands alone in a zone is in its middle', () => each((r) => {
+  const [a, b] = [box(r, 'az1'), box(r, 'az2')];
+  assert.equal(a.x1 - a.x0, b.x1 - b.x0);
+  for (const k of [1, 2]) if (r.o.nats < k) for (const id of ['lb', 'task', ...(r.o.data ? ['db'] : [])]) assert.equal(r.doc.items.get(id + k).cx, (box(r, `az${k}`).x0 + box(r, `az${k}`).x1) / 2, id + k);
+}));
+
 test('the internet gateway is on the VPC border between the zones, under the zones\' own tops', () => each((r) => {
   const gate = r.doc.items.get('igw'), v = box(r, 'vpc');
   assert.ok(gate.cy - 24 < v.y0 && gate.cy + 24 > v.y0);

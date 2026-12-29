@@ -52,18 +52,19 @@ export function read(text) {
     if (doc.items.has(a)) return fail(`"${a}" is used twice`);
     const [kind, icon] = b.split(':'), at = bare.find((w) => w.startsWith('@')), cells = at?.match(/^@(\d+)(?:-(\d+))?,(\d+)(?:-(\d+))?$/);
     if (at && !cells) fail(`${at} is not a place; write @column,row or @1-2,3-4`);
-    const item = { id: a, type: kind === 'card' ? 'card' : GROUPS[kind] ? 'group' : 'node', kind, icon: kind === 'card' ? icon : GROUPS[kind] ? null : b, lines: strings, kids: [], parent: open.at(-1) ?? null, line: i + 1,
+    const item = { id: a, type: open.at(-1)?.kind === 'list' ? 'row' : ['card', 'list'].includes(kind) ? 'card' : GROUPS[kind] ? 'group' : 'node', kind, icon: ['card', 'list'].includes(kind) ? icon : GROUPS[kind] ? null : b, lines: strings, kids: [], parent: open.at(-1) ?? null, line: i + 1,
       color: bare.slice(2).map((w) => COLORS[w]).find(Boolean) };
     if (cells) { const [, c1, c2 = c1, r1, r2 = r1] = cells; item.cells = { c1: +c1, c2: +c2, r1: +r1, r2: +r2 }; }
     doc.items.set(a, item);
     item.parent?.kids.push(item);
-    if (bare.at(-1) === '{') { open.push(item); item.box = true; }
+    if (item.type === 'row' && (cells || !item.icon || bare.at(-1) === '{')) fail(`"${a}" is in a list, which holds services one under the other: no place, no box`);
+    if (bare.at(-1) === '{') { open.push(item); item.box = kind !== 'list'; }
     if (bare.at(-1) === '}') item.box = true;
     if (item.type === 'group') item.box = true;
     // An address range goes under the name, which keeps the title narrow enough for a line to come down beside it.
     const range = ['vpc', 'public', 'private'].includes(kind) && item.lines.length === 1 && item.lines[0].match(/^(.+?) (\d+\.\d+\.\d+\.\d+\/\d+)$/);
     if (range) item.lines = range.slice(1);
-    if (!item.lines.length) item.lines = item.type === 'node' ? [a] : [];
+    if (!item.lines.length) item.lines = ['node', 'row'].includes(item.type) ? [a] : [];
   });
   if (open.length) errors.push(`"${open.at(-1).id}" is never closed`);
   if (!doc.flows.length) doc.flows.push({ id: '', name: '', color: INK, dash: null });
@@ -78,8 +79,11 @@ export function read(text) {
     if (!all.length) { errors.push(`line ${item.line}: "${item.id}" has no place; add @column,row`); return null; }
     return (item.cells = join(all));
   };
+  // A list is one card to the grid, whatever is in it.
+  for (const l of doc.items.values()) if (l.kind === 'list') { l.rows = l.kids; l.kids = []; }
   for (const item of doc.items.values()) if (!item.parent) span(item);
-  const leaves = [...doc.items.values()].filter((i) => !i.box && i.cells);
+  for (const l of doc.items.values()) for (const q of l.rows ?? []) q.cells = l.cells;
+  const leaves = [...doc.items.values()].filter((i) => !i.box && i.cells && i.type !== 'row');
   // A group that lies over things in other boxes, such as a security group across two zones: an outline round them.
   for (const g of doc.items.values()) if (g.type === 'group' && !['public', 'private'].includes(g.kind) && !g.kids.length && g.cells && leaves.some((l) => l.cells.c1 >= g.cells.c1 && l.cells.c2 <= g.cells.c2 && l.cells.r1 >= g.cells.r1 && l.cells.r2 <= g.cells.r2 && l.parent !== g.parent)) g.over = true;
   // An internet gateway in the row above its VPC's zones sits on the VPC's border between them, and the zones reach out of the VPC, as AWS draws it.
@@ -97,18 +101,28 @@ export function read(text) {
     for (const e of doc.edges.filter((q) => q.from === gate.id)) if (doc.edges.some((q) => q.to === gate.id && String(q.lines) === String(e.lines))) e.lines = [];
     for (const z of zones) { z.out = v; z.cells = { ...z.cells, r1: gate.cells.r1 }; }
   }
+  trim(doc, leaves);
   leaves.forEach((a, i) => leaves.slice(i + 1).forEach((b) => {
     if (a.cells.c1 <= b.cells.c2 && b.cells.c1 <= a.cells.c2 && a.cells.r1 <= b.cells.r2 && b.cells.r1 <= a.cells.r2) errors.push(`"${a.id}" and "${b.id}" share a place`);
   }));
   return { doc, errors };
 }
 
-const NAME = 13, SUB = 11, LINE = 15, PAD = 16;
+/** Zones side by side are drawn equally wide, so a column with nothing in it, there to make one as wide as the other, is not needed and would push what is in it off centre. */
+function trim(doc, leaves) {
+  const boxes = [...doc.items.values()].filter((i) => i.box && i.cells), zones = boxes.filter((b) => b.kind === 'az');
+  if (zones.length < 2) return;
+  const has = (c) => leaves.some((l) => l.cells.c1 === c || l.cells.c2 === c);
+  const cut = new Map(boxes.map((b) => { let { c1, c2 } = b.cells; while (c2 > c1 && !has(c2)) c2--; while (c1 < c2 && !has(c1)) c1++; return [b, { ...b.cells, c1, c2 }]; }));
+  if ([...cut.values()].every((c) => has(c.c1) && has(c.c2))) for (const [b, c] of cut) b.cells = c;
+}
+
+const NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
 const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false; };
 
 /** Pixel places for everything: columns and rows as wide as what is in them, with room for the borders and labels between them. */
 function place(doc, extra, widen = new Map()) {
-  const items = [...doc.items.values()], boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
+  const items = [...doc.items.values()].filter((i) => i.type !== 'row'), boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
   for (const i of leaves) {
     i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : NAME, !k)));
     const n = i.lines.length;
@@ -116,8 +130,17 @@ function place(doc, extra, widen = new Map()) {
     if (i.type === 'node' || i.icon) { i.w = up(Math.max(48, i.textW), 16); i.above = 24; i.below = 24 + (n ? 22 + LINE * (n - 1) + 2 : 0); }
     else { i.w = up(i.textW, 16); i.above = i.below = up((LINE * n) / 2); }
     if (i.beside) { i.w = 48; i.below = 24; }
+    if (i.rows) { measure(i, doc.edges); continue; }
+    // A long card says what it is beside its icon, which keeps it low.
+    i.bar = i.type === 'card' && i.icon && i.cells.c1 < i.cells.c2 && i.cells.r1 === i.cells.r2 && n < 4;
+    if (i.bar) { i.w = up(i.textW + 60 + 32, 16); i.above = i.below = 32; continue; }
     if (i.type === 'card') { i.w += 32; i.above += i.icon ? 16 : 12; i.below += i.icon ? 14 : 12; i.above = up(i.above); i.below = up(i.below); }
   }
+  // Lists in one row start level, and so do their first rows.
+  for (const l of leaves.filter((i) => i.rows)) l.above = Math.max(...leaves.filter((i) => i.rows && i.cells.r1 === l.cells.r1).map((i) => i.first));
+  for (const l of leaves.filter((i) => i.rows)) l.first = l.above;
+  // They end level too, so a line from one to the next is straight.
+  for (const l of leaves.filter((i) => i.rows && i.cells.r1 === i.cells.r2)) l.below = Math.max(...leaves.filter((i) => i.rows && i.cells.r1 === l.cells.r1 && i.cells.r2 === l.cells.r1).map((i) => i.below));
   for (const b of boxes) {
     b.titleW = wide(b.lines[0] ?? '', NAME, true);
     b.two = b.type === 'group' && GROUPS[b.kind][0] && b.lines.length > 1; // two lines fit beside a corner icon
@@ -142,7 +165,7 @@ function place(doc, extra, widen = new Map()) {
     if (!memo.has(key) && side === 'r1' && b.out) memo.set(key, 32);
     if (!memo.has(key) && side === 'r2' && b.out) memo.set(key, reach(b.out, 'r2') + 24);
     if (!memo.has(key)) {
-      const inner = boxes.filter((o) => o !== b && o.cells[side] === b.cells[side] && !isIn(b, o) && (o.out !== b || side[0] === 'c') && (isIn(o, b) || (lies(o) && !lies(b) && !apart(o.cells, b.cells))));
+      const inner = boxes.filter((o) => o !== b && o.cells[side] === b.cells[side] && !isIn(b, o) && (o.out !== b || side[0] === 'c') && !(o.aisle && side[0] === 'c') && (isIn(o, b) || (lies(o) && !lies(b) && !apart(o.cells, b.cells))));
       memo.set(key, (side === 'r1' ? b.head : side === 'r2' && b.foot ? 32 : PAD) + Math.max(0, ...inner.map((o) => reach(o, side))));
       // Groups side by side in one parent start and end level.
       if (side[0] === 'r' && !lies(b)) for (const o of boxes) if (o !== b && o.parent === b.parent && !lies(o) && o.cells[side] === b.cells[side]) memo.set(key, Math.max(memo.get(key), reach(o, side)));
@@ -182,15 +205,20 @@ function place(doc, extra, widen = new Map()) {
     return Math.max(passes ? b.titleW + 56 - reach(b, 'c1') : 0, ...over.map((l) => b.titleW + 56 - reach(b, 'c1') + (l.box ? reach(l, 'c1') : 0) + Math.max(24, (l.w ?? 0) / 2, ...leaves.filter((o) => o.cells.c1 === c && o.cells.c2 === c).map((o) => o.w / 2))));
   }));
   let cols, rows;
-  for (let again = 0; again < 4; again++) {
+  const nudge = new Map();
+  // An outline across the zones needs the same room on both sides of the icons it goes round, or they are off centre.
+  const room = (c) => (boxes.some((b) => b.aisle && (b.cells.c1 === c || b.cells.c2 === c)) ? 2 * PAD : 0);
+  const single = (c) => Math.max(48, widen.get(c) ?? 0, room(c) + Math.max(48, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w)));
+  for (let again = 0; again < 8; again++) {
     cols = track('c1', 'c2', (c) => {
-      const w = Math.max(48, widen.get(c) ?? 0, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w));
-      return [Math.max(up(w, 16) / 2, up(beside(c))), up(w, 16) / 2];
+      const w = single(c);
+      const left = Math.max(up(w, 16) / 2, up(beside(c))) + (nudge.get(`left ${c}`) ?? 0);
+      return [left, boxes.some((b) => b.kind === 'az' && b.cells.c1 === c && b.cells.c2 === c) ? left : up(w, 16) / 2 + (nudge.get(`right ${c}`) ?? 0)];
     }, (a, b, borders) => {
       const label = Math.max(0, ...doc.edges.filter((e) => across(e, a, b)).map(text));
       const slack = borders ? 0 : [a, b].map((c) => { const w = Math.max(48, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w)); return leaves.some((l) => l.type === 'card' && l.cells.c1 === c) ? 0 : (w - 48) / 2; }).reduce((x, y) => x + y);
       // The outlines across two zones have their names in the space between them, clear of the lines down each side; so does the label of a line from one to the next.
-      const half = (c) => up(Math.max(48, widen.get(c) ?? 0, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w)), 16) / 2;
+      const half = (c) => up(single(c), 16) / 2;
       const aisle = borders && Math.max(0, ...boxes.filter((o) => o.aisle && o.cells.c1 <= a && o.cells.c2 >= b).map((o) => up(o.tagW + 40 - borders - half(a) - half(b))),
         ...leaves.filter((l) => l.beside && l.cells.c1 <= a && l.cells.c2 >= b).flatMap((l) => [64, ...doc.edges.filter((e) => e.from === l.id && e.lines.length).map((e) => 2 * (text(e) + 16))]),
         ...doc.edges.filter((e) => [e.from, e.to].every((id) => { const o = doc.items.get(id); return o.aisle && o.cells.c1 <= a && o.cells.c2 >= b; })).map((e) => 2 * (text(e) + 12)));
@@ -201,12 +229,31 @@ function place(doc, extra, widen = new Map()) {
       const have = cols.get(b.cells.c2).hi - cols.get(b.cells.c1).lo + reach(b, 'c1') + reach(b, 'c2'), need = b.titleW + 64;
       if (need > have) { const c = b.cells.c2, t = cols.get(c); widen.set(c, t.hi - t.lo + need - have); grew = true; }
     }
+    // Zones side by side are equally wide: what is in one column is centred in its zone, and others grow at their outer side.
+    for (const z of boxes.filter((b) => b.kind === 'az')) {
+      const size = (b) => cols.get(b.cells.c2).hi - cols.get(b.cells.c1).lo;
+      const row = boxes.filter((b) => b.kind === 'az' && b.parent === z.parent && b.cells.r1 === z.cells.r1), most = up(Math.max(...row.map(size)), 16), { c1, c2 } = z.cells;
+      if (row.length < 2 || size(z) >= most) continue;
+      if (c1 === c2) widen.set(c1, most);
+      else { const side = row.some((b) => b.cells.c1 < c1) ? `right ${c2}` : `left ${c1}`; nudge.set(side, (nudge.get(side) ?? 0) + most - size(z)); }
+      grew = true;
+    }
+    for (const l of leaves) if (l.type === 'card' && l.cells.c1 < l.cells.c2) { // and what a long card says, in the card
+      const t = cols.get(l.cells.c2), have = t.hi - 2 * cols.get(l.cells.c1).axis + cols.get(l.cells.c1).hi;
+      if (l.w > have) { widen.set(l.cells.c2, t.hi - t.lo + l.w - have); grew = true; }
+    }
     if (!grew) break;
   }
+  const deepen = new Map();
+  for (let again = 0; again < 4; again++) {
   rows = track('r1', 'r2', (r) => {
     const here = leaves.filter((l) => l.cells.r1 === r && l.cells.r2 === r);
-    return [up(Math.max(24, ...here.map((l) => l.above))), up(Math.max(24, ...here.map((l) => l.below)))];
+    return [up(Math.max(24, ...here.map((l) => l.above))), up(Math.max(24, deepen.get(r) ?? 0, ...here.map((l) => l.below)))];
   }, (a, b, borders) => Math.max(borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + extra);
+    const short = leaves.filter((l) => l.rows && l.cells.r1 < l.cells.r2).map((l) => [l, l.above + l.below - rows.get(l.cells.r2).hi + rows.get(l.cells.r1).lo]).filter(([, d]) => d > 0);
+    if (!short.length) break;
+    for (const [l, d] of short) { const t = rows.get(l.cells.r2); deepen.set(l.cells.r2, Math.max(deepen.get(l.cells.r2) ?? 0, t.hi - t.axis + d)); }
+  }
 
   // The middle of an even number of columns is between the two in the middle, however wide each is.
   const middle = ({ c1, c2 }) => { const own = [...cols.keys()].filter((c) => c >= c1 && c <= c2), h = own.length / 2; return up(h % 1 ? cols.get(own[h - 0.5]).axis : (cols.get(own[h - 1]).hi + cols.get(own[h]).lo) / 2); };
@@ -218,7 +265,8 @@ function place(doc, extra, widen = new Map()) {
       const w = c1 === c2 ? Math.max(...leaves.filter((o) => o.type === 'card' && o.cells.c1 === c1 && o.cells.c2 === c1).map((o) => o.w)) : x1 - x0;
       l.rect = { x0: l.cx - w / 2, x1: l.cx + w / 2, y0: r1 === r2 ? l.cy - l.above : rows.get(r1).lo, y1: r1 === r2 ? l.cy + l.below : rows.get(r2).hi };
       l.axis = l.cy; // lines meet a tall card at the level of its row, and what it says is in its middle
-      if (r1 !== r2) l.cy = up((l.rect.y0 + l.rect.y1 + (l.icon ? 48 - l.textH : 0)) / 2, 4);
+      if (l.rows) { l.rows.forEach((q, k) => { q.dy = l.rect.y0 - l.cy + l.first + ROW * k; }); l.axis = l.cy + l.rows[0].dy; }
+      else if (r1 !== r2) l.cy = up((l.rect.y0 + l.rect.y1 + (l.icon ? 48 - l.textH : 0)) / 2, 4);
     }
   }
   for (const b of boxes) {
@@ -228,6 +276,13 @@ function place(doc, extra, widen = new Map()) {
   // A card with only plain cards in it closes up to them, unless one beside it has to stay level.
   for (const b of boxes.filter((o) => o.type === 'card' && o.kids.length && o.kids.every((i) => i.rect && !i.box))) {
     if (!boxes.some((o) => o !== b && o.type === 'card' && o.cells.r2 === b.cells.r2)) b.rect.y1 = Math.min(b.rect.y1, Math.max(...b.kids.map((i) => i.rect.y1)) + PAD);
+  }
+  // An outline across the zones fits the icons in it, not the columns they stand in.
+  for (const b of boxes.filter((o) => o.aisle)) {
+    const own = leaves.filter((l) => l.type === 'node' && !l.beside && l.cells.r1 >= b.cells.r1 && l.cells.r2 <= b.cells.r2), side = (c) => own.filter((l) => l.cells.c1 === c && l.cells.c2 === c);
+    const [left, right] = [side(b.cells.c1), side(b.cells.c2)];
+    if (left.length) b.rect.x0 = Math.max(b.rect.x0, Math.min(...left.map((l) => l.cx - l.w / 2)) - PAD);
+    if (right.length) b.rect.x1 = Math.min(b.rect.x1, Math.max(...right.map((l) => l.cx + l.w / 2)) + PAD);
   }
   for (const b of boxes) if (b.over) b.axisX = middle(b.cells); else if (b.out) b.axisX = (b.rect.x0 + b.rect.x1) / 2;
   // A gateway's name is beside it: in the space between the zones, or past the border of the next one.
@@ -240,6 +295,7 @@ function place(doc, extra, widen = new Map()) {
     if (i.axisX !== undefined) i.axisX += dx;
     if (i.rect) i.rect = { x0: i.rect.x0 + dx, x1: i.rect.x1 + dx, y0: i.rect.y0 + dy, y1: i.rect.y1 + dy };
   }
+  for (const l of leaves) for (const q of l.rows ?? []) { q.rect = l.rect; q.cy = l.cy + q.dy; }
   for (const b of boxes) { b.title = null; b.cards = lies(b) ? [] : items.filter((i) => lies(i) && !isIn(i, b) && !isIn(b, i)).flatMap((i) => (i.over ? frame(i.rect) : [i.rect])); }
   // A title that a card covers everywhere gets room beside the card, where the box has a column of its own there.
   let grew = false;
@@ -252,6 +308,29 @@ function place(doc, extra, widen = new Map()) {
   }
   if (grew && !widen.again) { widen.again = true; return place(doc, extra, widen); }
   return { items, boxes, leaves, right: Math.max(...seen.map((s) => s.x1)) + dx, bottom: Math.max(...seen.map((s) => s.y1)) + dy };
+}
+
+/** The size of a list: its name, and a row for each service, wide enough for the labels of the lines under and over it. */
+function measure(l, edges) {
+  const said = (i, k) => wide(i.lines[k] ?? '', k ? SUB : NAME, !k);
+  l.head = (l.lines.length ? 28 + LINE * (l.lines.length - 1) : 8) + (l.icon ? 8 : 0);
+  l.first = up(l.head + ROW / 2);
+  const ends = edges.flatMap((e) => [[e.from, e.to], [e.to, e.from]].filter(([a]) => a === l.id).map(([, b]) => [e, b]));
+  l.slots = {};
+  for (const side of ['above', 'below']) {
+    const own = ends.filter(([e]) => (side === 'above' ? e.up === l.id : e.down === l.id)).map(([e]) => e).sort((a, b) => (b.from === l.id) - (a.from === l.id));
+    l.slots[side] = own.map((e) => [e, Math.max(16, ...e.lines.map((t) => wide(t, SUB) + 24))]);
+  }
+  const taken = Object.values(l.slots).map((own) => own.reduce((n, [, w]) => n + w, own.length ? 16 : 0));
+  l.w = up(Math.max(...l.lines.map((_, k) => said(l, k) + 24 + (l.icon ? 32 : 0)), ...l.rows.flatMap((q) => q.lines.slice(0, 2).map((_, k) => said(q, k) + 12 + 32 + 8 + 16)), ...taken), 16);
+  l.above = l.first; l.below = up(ROW * (l.rows.length - 1) + ROW / 2 + 8);
+}
+/** Where along the top or bottom of a list one of its lines goes: each has room for its label on its right. */
+function slot(l, edge) {
+  for (const own of Object.values(l.slots)) {
+    const k = own.findIndex(([e]) => e.line === edge.line), all = own.reduce((n, [, w]) => n + w, 0);
+    if (k >= 0) return own.length === 1 && !edge.lines.length ? l.cx : up(l.rect.x0 + 16 + own.slice(0, k).reduce((n, [, w]) => n + w, 0) + Math.max(0, l.rect.x1 - l.rect.x0 - 16 - all) * (k / own.length));
+  }
 }
 
 const frame = (b) => [{ ...b, x1: b.x0 }, { ...b, x0: b.x1 }, { ...b, y1: b.y0 }, { ...b, y0: b.y1 }];
@@ -273,7 +352,7 @@ function titleBox(b, lines = []) {
 }
 
 /** Where a line may leave or reach an item, one step clear of it. dir: 0 right, 1 down, 2 left, 3 up. */
-function ports(i, leaving) {
+function ports(i, leaving, edge) {
   // A gateway on a border: what it sends goes down between the zones, and what comes to it comes from above or the side.
   if (i.beside) return (leaving ? [0, -16, 16] : []).map((o) => ({ x: i.cx + o, y: i.cy + 32, dir: 1, cost: o ? 3 : 0 })).concat(leaving ? [] : [{ x: i.cx, y: i.cy - 32, dir: 3, cost: 0 }, { x: i.cx - 32, y: i.cy, dir: 2, cost: 0 }, { x: i.cx + 32, y: i.cy + 16, dir: 0, cost: 3 }]);
   if (i.type === 'node') {
@@ -284,8 +363,9 @@ function ports(i, leaving) {
     ]);
   }
   const { x0, y0, x1, y1 } = i.rect, out = [];
-  const [mx, my] = [i.axisX ?? up((x0 + x1) / 2), i.axis ?? up((y0 + y1) / 2)];
-  const slack = i.over ? 32 : i.box || i.cells.r1 !== i.cells.r2 || i.cells.c1 !== i.cells.c2 ? 240 : 32; // a small card is met in the middle, a long one anywhere
+  if (i.type === 'row') return [0, 16, -16].flatMap((o) => [{ x: x0 - 8, y: i.cy + o, dir: 2, cost: o ? 3 : 0 }, { x: x1 + 8, y: i.cy + o, dir: 0, cost: o ? 3 : 0 }]);
+  const [mx, my] = [(i.rows && slot(i, edge)) ?? i.axisX ?? up((x0 + x1) / 2), i.axis ?? up((y0 + y1) / 2)];
+  const slack = i.over || i.rows ? 32 : i.box || i.cells.r1 !== i.cells.r2 || i.cells.c1 !== i.cells.c2 ? 240 : 32; // a small card is met in the middle, a long one anywhere
   // A line down from an outline across zones starts under its name.
   if (i.aisle && i.lines.length && leaving) out.push({ x: up(i.axisX), y: up(titleBox(i).y1) + 8, dir: 1, cost: 0 });
   for (let x = up(x0 + 16); x <= x1 - 16; x += 8) { const cost = Math.abs(x - mx) / slack; out.push({ x, y: y0 - 8, dir: 3, cost }, { x, y: y1 + 8, dir: 1, cost }); }
@@ -305,9 +385,14 @@ export function lay(doc) {
 }
 
 function attempt(doc, extra) {
+  for (const e of doc.edges) { // which end is over the other
+    const [a, b] = [doc.items.get(e.from), doc.items.get(e.to)];
+    e.down = a.cells.r2 < b.cells.r1 ? a.id : b.cells.r2 < a.cells.r1 ? b.id : null;
+    e.up = e.down && (e.down === a.id ? b.id : a.id);
+  }
   const p = place(doc, extra), { boxes, leaves } = p;
   const edges = doc.edges.map((e) => ({ ...e, a: doc.items.get(e.from), b: doc.items.get(e.to) }));
-  for (const e of edges) e.ports = [ports(e.a, true), ports(e.b)];
+  for (const e of edges) e.ports = [ports(e.a, true, e), ports(e.b, false, e)];
   const things = leaves.flatMap((l) => (l.type === 'card' ? [grow(l.rect, 7)] : [grow(iconBox(l), 7), grow(textBox(l), 5)]));
   const headed = boxes.filter((b) => b.head > PAD || (b.aisle && b.lines.length)), body = (i) => i.rect ?? iconBox(i);
   const holds = (e, b) => isIn(e.a, b) || isIn(e.b, b);
@@ -335,7 +420,8 @@ function attempt(doc, extra) {
   });
   labelled.forEach((e, k) => { e.spot = spots[k]; });
   const tight = labelled.filter((e) => e.spot.hits);
-  const score = lost.length * 100 + tight.length;
+  const jogs = drawn.filter(({ pts }) => pts.slice(2, -1).some((q, k) => Math.abs(q[0] - pts[k + 1][0]) + Math.abs(q[1] - pts[k + 1][1]) < 24)).length;
+  const score = lost.length * 100 + tight.length + jogs;
   return { ...p, extra, drawn, lost, tight, score };
 }
 /** Two lines that leave one thing side by side and turn opposite ways start as one line that forks. */
@@ -416,7 +502,22 @@ export function svg(doc, laid, iconOf, mainColor) {
     const { box: b, anchor } = e.spot, lx = anchor === 'middle' ? (b.x0 + b.x1) / 2 : anchor === 'end' ? b.x1 : b.x0;
     e.lines.forEach((l, k) => text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, b.y0 + 10 + 14 * k, l, ` fill="${e.style.color}"`));
   }
-  for (const n of leaves) {
+  for (const l of leaves.filter((n) => n.rows)) {
+    const { x0, y0 } = l.rect, tx = x0 + (l.icon ? 40 : 12);
+    if (l.icon) out.push(`  <aws-icon name="${iconOf(l)}" x="${x0}" y="${y0}" size="32"/>`);
+    l.lines.forEach((t, k) => text(k ? 'group more' : 'group', tx, y0 + (l.icon && l.lines.length > 1 ? 14 : 21) + LINE * k, t, ` fill="${k ? MUTED : INK}"`));
+    for (const q of l.rows) {
+      out.push(`  <aws-icon name="${iconOf(q)}" x="${x0 + 12}" y="${q.cy - 16}" size="32"/>`);
+      const two = q.lines.length > 1;
+      q.lines.slice(0, 2).forEach((t, k) => text(k ? 'sub from' : 'name from', x0 + 52, q.cy + (two ? -2 : 4) + LINE * k, t));
+    }
+  }
+  for (const n of leaves.filter((l) => l.bar)) {
+    const x = up(n.cx - (n.textW + 60) / 2, 4), y = n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
+    out.push(`  <aws-icon name="${iconOf(n)}" x="${x}" y="${n.cy - 24}" size="48"/>`);
+    n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', x + 60, y + LINE * k, l));
+  }
+  for (const n of leaves.filter((l) => !l.rows && !l.bar)) {
     if (n.beside) { n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', n.cx + n.nameX, n.cy + 5 + LINE * k, l)); }
     if (n.icon) out.push(`  <aws-icon name="${iconOf(n)}" x="${n.cx - 24}" y="${n.cy - 24}" size="48"/>`);
     if (n.beside) continue;
