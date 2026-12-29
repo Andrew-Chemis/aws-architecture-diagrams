@@ -46,7 +46,7 @@ export async function fetchIcons(update) {
     if (!zip) {
       const res = await get(PAGE);
       if (!res.ok) throw new Error(`GET ${PAGE} returned ${res.status}. Allow aws.amazon.com and d1.awsstatic.com, or set AWS_ICONS_ZIP.`);
-      const url = (await res.text()).match(/https:\/\/[^"'\s\\]*Icon-package_(\d{8})[^"'\s\\]*\.zip/);
+      const url = (await res.text()).match(/https:\/\/(?:[\w-]+\.)*(?:awsstatic|amazon)\.com\/[^"'\s\\]*Icon-package_(\d{8})[^"'\s\\]*\.zip/); // from AWS's own hosts only
       if (!url) throw new Error('No Icon-package zip link on the icons page; download it by hand and set AWS_ICONS_ZIP.');
       release = url[1];
       if (!hasIcons(path.join(CACHE, release))) {
@@ -67,7 +67,7 @@ export async function fetchIcons(update) {
     fs.writeFileSync(CURRENT, release);
     return dir;
   } catch (e) {
-    throw e.code === 'ENOENT' && e.path === 'unzip' ? new Error('`unzip` is not installed.') : e;
+    throw e.code === 'ENOENT' && e.path === 'unzip' ? new Error('`unzip` is not installed. Install it (apt-get install unzip, brew install unzip), or unpack the package by hand and set AWS_ICONS_DIR to the folder.') : e;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -109,7 +109,8 @@ function pathPoints(d) {
   return pts;
 }
 
-const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], m[2] ?? m[3]]));
+const plain = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], m[1] === 'from' ? plain(m[2] ?? m[3]) : m[2] ?? m[3]]));
 const edgePoints = (tag, a) => (tag === 'line' ? [[+a.x1, +a.y1], [+a.x2, +a.y2]] : pathPoints(a.d));
 
 // A tag's attributes as written: a quoted value may hold a ">".
@@ -119,7 +120,7 @@ const ICON_OR_COMMENT = new RegExp(`<!--[\\s\\S]*?-->|<aws-icon\\b${IN_TAG}(?:/>
 
 // The source as a flat list of elements in drawing order, with the look each one gets from the <style> block and its own attributes.
 export function parse(src) {
-  const plain = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
+  const shown = (s) => plain(s.replace(/<[^>]+>/g, '')).trim();
   const bare = src.replace(/<!--[\s\S]*?-->/g, '');
   const classes = {};
   for (const [, css] of bare.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g))
@@ -137,11 +138,11 @@ export function parse(src) {
   const items = [];
   const body = bare.replace(/<(defs|metadata)\b[\s\S]*?<\/\1>/g, '');
   for (const m of body.matchAll(SHAPE))
-    items.push({ tag: m[1], a: attrs(m[2]), text: plain(m[4] || ''), lines: /<tspan/.test(m[4] || '') });
+    items.push({ tag: m[1], a: attrs(m[2]), text: shown(m[4] || ''), lines: /<tspan/.test(m[4] || '') });
   const root = attrs(bare.match(/<svg\b[^>]*>/)?.[0] || '');
   const [, , W, H] = (root.viewBox || '0 0 960 640').split(/[\s,]+/).map(Number);
   const paper = items.find((i) => isPaper(i, W, H))?.a.fill;
-  const inside = (tag) => plain(bare.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] || '');
+  const inside = (tag) => shown(bare.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] || '');
   return {
     items, look, root, W, H, paper, bare, body, title: inside('title'), desc: inside('desc'),
     raw: src.replace(/<metadata\b[\s\S]*?<\/metadata>/g, ''), comments: [...src.matchAll(/<!--([\s\S]*?)-->/g)].map((m) => m[1].trim()),
@@ -205,22 +206,32 @@ function source(input, dark) {
     '#0972D3': '#75B7F0', '#A21CAF': '#E39BEE', '#2E7D32': '#7CCB82', '#F2F6E8': '#1F2616', '#E6F6F7': '#12282A', '#F6F8FA': '#20242A',
     '#007F80': '#3FBFC0', '#56740D': '#A3C644', '#C45500': '#F2924A', '#B01CB8': '#E086E6', '#C7162B': '#F58A97', '#D5DBE1': '#3A4048',
   };
-  const out = src.replace(/#[\dA-F]{6}\b/gi, (c) => swap[c.toUpperCase()] ?? c)
+  // The faint tint of a service's colour that fills its long card: the same colour, faint on the dark paper.
+  const faint = (c) => { const v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)); return Math.min(...v) < 0xE8 ? c : `#${v.map((x) => Math.round(0x16 + Math.max(0, 255 - (255 - x) / 0.07 - 0x16) * 0.14).toString(16).padStart(2, '0')).join('')}`; };
+  const out = src.replace(/#[\dA-F]{6}\b/gi, (c) => swap[c.toUpperCase()] ?? faint(c))
     .replace(/(<aws-icon\b[^>]*\bname=["'])([^"']+)/g, (_, lead, name) => lead + name.replace(/_Light$/, '_Dark').replace(/^(AWS-Cloud(?:-logo)?_32)$/, '$1_Dark'));
   if (parse(out).paper?.toUpperCase() !== '#161616') die(`--dark swaps the skill's default paper, ink and muted; ${input} has colours of its own, so write its dark colours into a copy instead.`);
   return out;
 }
 
-// Credentials with a recognisable shape: AWS keys, private keys, GitHub, Slack and Stripe tokens, JWTs, and `password=...`.
-const SECRET = /\b(?:AKIA|ASIA)[A-Z\d]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{30,}|\bgithub_pat_\w{30,}|\bxox[abeprs]-[\w-]{10,}|\b[rs]k_live_\w{16,}|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.|\b(?:password|passwd|secret|token|api_?key)\s*[=:]\s*[^\s<"']{8,}|:\/\/[^\s\/:@]+:[^\s\/@]+@/i;
+// Credentials with a recognisable shape: AWS keys, private keys, GitHub, Slack, Stripe, npm and `sk-` tokens, JWTs, and `password=...`.
+const SECRET = /(?<![a-z\d])(?:(?:AKIA|ASIA)[A-Z\d]{16}(?![a-z\d])|gh[pousr]_\w{30,}|github_pat_\w{30,}|npm_\w{30,}|sk-[\w-]{20,}|xox[abeprs]-[\w-]{10,}|[rs]k_live_\w{16,})|-----BEGIN [A-Z ]*PRIVATE KEY|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.|\b(?:password|passwd|secret|token|api_?key)\s*[=:]\s*[^\s<"']{8,}|:\/\/[^\s\/:@]+:[^\s\/@]+@/i;
+
+const ACCOUNT = /(?<!\d)\d{12}(?!\d)|\barn:aws/;
+const HAS_SECRET = 'something in it looks like a secret (a key, a token or a password); take it out';
+const HAS_ID = 'shows an account ID or an ARN; take it out, or pass --allow-ids if the person asked for it';
+/** What must not be in a layout file, comments and all: it is committed too, and a drawing refused later would leave it in a second file. */
+export const leaks = (text, allowIds) => [...(SECRET.test(text) ? [HAS_SECRET] : []), ...(allowIds ? [] : text.split('\n').flatMap((l, i) => (ACCOUNT.test(l) ? [`line ${i + 1} ${HAS_ID}`] : [])))];
 
 // What an SVG source may hold: a still, self-contained picture made of the shapes this helper reads.
-function sourceRules({ root, bare, body, title, desc }) {
+function sourceRules({ root, bare: all, body: drawn, title, desc }) {
+  // What a label says is no code, and neither is what a line or a node is tied to.
+  const quiet = (s) => s.replace(/(<text\b[^>]*>)[^<]*(?=<\/text>)/g, '$1').replace(/\sfrom\s*=\s*"[^"<]*"/g, ''), [bare, body] = [quiet(all), quiet(drawn)];
   const rules = [
     [root.role !== 'img' || !title || !desc, 'root <svg> needs role="img", a <title> and a <desc>'],
     [/\stransform\s*=/.test(bare), 'no transforms: an icon must not be rotated, flipped or skewed, and positions are read as written'],
     [/\sfilter\s*=|<filter|drop-shadow/.test(bare), 'no shadows or filters'],
-    [/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(bare), 'a bare "&" is not valid in SVG; write &amp;'],
+    [/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(all), 'a bare "&" is not valid in SVG; write &amp;'],
     [/<(script|foreignObject|iframe|animate|set)\b|\son\w+\s*=/i.test(bare),
       'no scripts, event handlers, animation or foreign content: a diagram is a still picture'],
     [/\b(?:href|src)\s*=\s*["'](?!#)|url\(\s*["']?(?!["']?#)|@import/i.test(body + bare.match(/<style[\s\S]*?<\/style>/g)),
@@ -238,9 +249,8 @@ function privateText({ items, raw, comments, title, desc }, labels) {
     ...items.filter((i) => i.a.from).map((i) => ['a from="…"', i.a.from]),
   ];
   return {
-    ids: texts.filter(([, text]) => /\b\d{12}\b|\barn:aws/.test(text))
-      .map(([what]) => `${what} shows an account ID or an ARN; take it out, or pass --allow-ids if the person asked for it`),
-    secrets: SECRET.test(raw) ? ['something in the source looks like a secret (a key, a token or a password); take it out'] : [],
+    ids: texts.filter(([, text]) => ACCOUNT.test(text)).map(([what]) => `${what} ${HAS_ID}`),
+    secrets: SECRET.test(raw) ? [HAS_SECRET] : [],
   };
 }
 
@@ -328,10 +338,15 @@ function closest(index, term) {
 }
 const suggest = (index, term) => closest(index, term).join(', ') || 'none; use find with another word';
 
+// What people call a service when they don't use its name, where the word alone finds another one (`cache` is in Amazon File Cache).
+const COMMON = { __proto__: null, auth: 'cognito', bucket: 'simple-storage-service', bus: 'eventbridge', cache: 'elasticache', cdn: 'cloudfront', container: 'fargate', dns: 'route-53', email: 'simple-email-service', event: 'eventbridge', events: 'eventbridge',
+  function: 'lambda', logs: 'cloudwatch', mail: 'simple-email-service', monitoring: 'cloudwatch', queue: 'simple-queue-service', scheduler: 'eventbridge', schedule: 'eventbridge', search: 'opensearch-service', secret: 'secrets-manager', secrets: 'secrets-manager',
+  serverless: 'lambda', table: 'dynamodb', topic: 'simple-notification-service', workflow: 'step-functions' };
+
 /** The word AWS's file names use for a term: a short name (s3, sqs, alb) by the pack's aliases, a resource type (AWS::Lambda::Function) by its service. */
 export function unalias(term, aliases) {
   const short = (term.match(/^AWS::(\w+)/)?.[1] ?? term).toLowerCase().replace(/^(aws|amazon)[ -]/, '');
-  return Object.hasOwn(aliases, short) ? aliases[short] : short;
+  return Object.hasOwn(aliases, short) ? aliases[short] : COMMON[short] ?? short;
 }
 
 // The aliases come from the Lede pack beside this folder, which already maps them to AWS's file names.

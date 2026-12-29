@@ -27,7 +27,7 @@ export const NODES = {
   'AWS::RDS::DBCluster': 'Amazon Aurora', 'AWS::RDS::DBInstance': 'Amazon RDS', 'AWS::RDS::DBProxy': 'Amazon RDS Proxy', 'AWS::Redshift::Cluster': 'Amazon Redshift',
   'AWS::S3::Bucket': 'Amazon S3', 'AWS::SNS::Topic': 'Amazon SNS', 'AWS::SQS::Queue': 'Amazon SQS', 'AWS::SageMaker::Endpoint': 'Amazon SageMaker AI',
   'AWS::Scheduler::Schedule': 'Amazon EventBridge', 'AWS::StepFunctions::StateMachine': 'AWS Step Functions', 'AWS::WAFv2::WebACL': 'AWS WAF',
-  'AWS::Serverless::Function': 'AWS Lambda', 'AWS::Serverless::Api': 'Amazon API Gateway', 'AWS::Serverless::HttpApi': 'Amazon API Gateway', 'AWS::Serverless::SimpleTable': 'Amazon DynamoDB',
+  'AWS::Serverless::Function': 'AWS Lambda', 'AWS::Serverless::Api': 'Amazon API Gateway', 'AWS::Serverless::HttpApi': 'Amazon API Gateway', 'AWS::Serverless::SimpleTable': 'Amazon DynamoDB', 'AWS::Serverless::StateMachine': 'AWS Step Functions', 'AWS::Serverless::GraphQLApi': 'AWS AppSync',
 };
 // Plumbing: left out of a diagram unless it is the story. Anything in neither list is reported, so nothing disappears silently.
 const PLUMBING = /^(Custom::|AWS::(CDK|IAM|Logs|KMS|SSM|SecretsManager|CertificateManager|Route53|CloudWatch|ApplicationAutoScaling|CloudFormation|Budgets|XRay|ServiceDiscovery)::|AWS::Lambda::(Permission|Version|Alias|LayerVersion|EventSourceMapping|EventInvokeConfig|Url)|AWS::S3::BucketPolicy|AWS::SQS::QueuePolicy|AWS::SNS::(TopicPolicy|Subscription)|AWS::Events::(EventBusPolicy|Archive|Connection|ApiDestination)|AWS::CloudFront::|AWS::ApiGateway(V2)?::|AWS::Cognito::|AWS::AppSync::|AWS::ECS::(Cluster|TaskDefinition|ClusterCapacityProviderAssociations|CapacityProvider)|AWS::ElasticLoadBalancingV2::|AWS::CodeDeploy::|AWS::RDS::(DBSubnetGroup|DB(Cluster)?ParameterGroup|DBProxyTargetGroup)|AWS::EFS::(MountTarget|AccessPoint)|AWS::EC2::|AWS::AutoScaling::|AWS::ElastiCache::|AWS::WAFv2::|AWS::EKS::|AWS::Scheduler::ScheduleGroup|AWS::Glue::|AWS::Athena::)/;
@@ -71,7 +71,7 @@ const DETAILS = {
   'AWS::CloudFront::Distribution': (p) => rows(p.DistributionConfig?.CacheBehaviors).map((b) => b.PathPattern),
   'AWS::SQS::Queue': (p) => [String(p.FifoQueue) === 'true' && 'FIFO', said(p.RedrivePolicy?.maxReceiveCount) && `dead letter after ${p.RedrivePolicy.maxReceiveCount}`],
   'AWS::S3::Bucket': (p) => [...rows(p.BucketEncryption?.ServerSideEncryptionConfiguration).map((r) => r.ServerSideEncryptionByDefault?.SSEAlgorithm), p.VersioningConfiguration?.Status === 'Enabled' && 'versioned'],
-  'AWS::StepFunctions::StateMachine': (p) => [p.StateMachineType],
+  'AWS::StepFunctions::StateMachine': (p) => [p.StateMachineType], 'AWS::Serverless::StateMachine': (p) => [p.Type, ...Object.values(p.Events || {}).map(onEvent)],
 };
 
 function files(input) {
@@ -87,11 +87,24 @@ function read(file) {
   const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
   try { doc = /^\s*\{/.test(text) && !/\.ya?ml$/i.test(file) ? JSON.parse(text) : parseYaml(text); } catch (e) { die(`${file}: cannot read it as a template (${e.message}). Read this file yourself, and Terraform too.`); }
   if (!doc?.Resources) die(`${file}: no Resources, so not a CloudFormation template`);
+  if (/^AWS::Serverless/.test([doc.Transform].flat().find((x) => /^AWS::Serverless/.test(x)) ?? '')) sam(doc);
   return { file, doc };
 }
 
+// What SAM makes of a template on deploy and a reader of the picture needs: the settings all functions share, the API behind an event that
+// names none, and the rule behind a schedule.
+function sam(doc) {
+  const { Resources: all, Globals: shared = {} } = doc, both = (a, b) => (a && b && [a, b].every((v) => typeof v === 'object' && !Array.isArray(v)) ? { ...a, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, both(a[k], v)])) } : b ?? a);
+  for (const r of Object.values(all)) if (r?.Type?.startsWith('AWS::Serverless::')) r.Properties = both(shared[r.Type.split('::')[2]], r.Properties) ?? {};
+  for (const [id, r] of Object.entries(all)) for (const [name, e] of Object.entries(/^AWS::Serverless::(Function|StateMachine)$/.test(r?.Type) ? r.Properties.Events ?? {} : {})) {
+    const at = { Api: ['RestApiId', 'ServerlessRestApi', 'Api'], HttpApi: ['ApiId', 'ServerlessHttpApi', 'HttpApi'] }[e?.Type];
+    if (at && !e.Properties?.[at[0]]) { all[at[1]] ??= { Type: `AWS::Serverless::${at[2]}`, Properties: {} }; e.Properties = { ...e.Properties, [at[0]]: { Ref: at[1] } }; }
+    if (/^Schedule(V2)?$/.test(e?.Type) && !Object.hasOwn(all, `${id}${name}`)) all[`${id}${name}`] = { Type: e.Type === 'Schedule' ? 'AWS::Events::Rule' : 'AWS::Scheduler::Schedule', Properties: { ScheduleExpression: e.Properties?.Schedule ?? e.Properties?.ScheduleExpression, Targets: [{ Arn: { Ref: id } }], Target: { Arn: { Ref: id } } } };
+  }
+}
+
 // Names and types come from the template, which may be someone else's: one line, no control characters, no account number.
-const clean = (s) => String(s).replace(/\p{Cc}+/gu, ' ').replace(/\b\d{12}\b/g, '(account)').slice(0, 300);
+const clean = (s) => String(s).replace(/\p{Cc}+/gu, ' ').replace(/(?<!\d)\d{12}(?!\d)/g, '(account)').slice(0, 300);
 
 // Reasons that make two nodes likely to be connected, without showing that one calls the other.
 const ENVIRONMENT = 'environment', MAY_CONNECT = 'may connect';
@@ -105,19 +118,38 @@ export function readSystem(inputs) {
   // Every resource by a key unique across templates, and the exports other templates import by name.
   const all = new Map(), exported = new Map();
   const key = (t, id) => `${t.file}\0${id}`;
-  for (const t of templates) for (const [id, r] of Object.entries(t.doc.Resources)) all.set(key(t, id), { t, id, type: r.Type, p: r.Properties || {}, r });
+  for (const t of templates) for (const [id, r] of Object.entries(t.doc.Resources)) all.set(key(t, id), { t, id, type: String(r?.Type ?? 'no type'), p: r?.Properties || {}, r: r ?? {} });
+
+  // What a nested stack's template takes from the one around it and gives back, and what one stack reads of another by name.
+  const inner = new Map(), outer = new Map(), stored = new Map();
+  for (const [k, { t, type, p, r }] of all) {
+    const file = type === 'AWS::CloudFormation::Stack' ? r.Metadata?.['aws:asset:path'] ?? p.TemplateURL : type === 'AWS::Serverless::Application' ? p.Location : null;
+    const nested = said(file) && templates.find((x) => x !== t && path.resolve(x.file) === path.resolve(path.dirname(t.file), file));
+    if (nested) { inner.set(k, nested); outer.set(nested, { t, p: p.Parameters || {} }); }
+    if (type === 'AWS::SSM::Parameter' && said(p.Name)) stored.set(p.Name, { t, v: p.Value });
+  }
+  const stackCalled = (name) => templates.find((x) => path.basename(x.file).replace(/(\.nested)?\.template\.(json|ya?ml)$/, '') === name);
+  const SSM = /\{\{resolve:ssm(?:-secure)?:([^:}]+)/g;
 
   /** The resources a value refers to: Ref, Fn::GetAtt, Fn::Sub and Fn::ImportValue, at any depth. */
   function refs(t, value, out = new Set()) {
-    const add = (id) => { if (all.has(key(t, id))) out.add(key(t, id)); };
-    if (Array.isArray(value)) value.forEach((v) => refs(t, v, out));
+    const add = (id, rest) => {
+      const k = key(t, id), o = String(rest ?? '').match(/^Outputs\.(.+)$/)?.[1];
+      if (inner.has(k)) { if (o) refs(inner.get(k), inner.get(k).doc.Outputs?.[o]?.Value, out); } // what the nested stack gives, not the stack
+      else if (all.has(k)) out.add(k);
+      else if (outer.has(t) && Object.hasOwn(outer.get(t).p, id)) refs(outer.get(t).t, outer.get(t).p[id], out);
+      else { const named = stored.get(t.doc.Parameters?.[id]?.Default); if (named && /SSM/.test(t.doc.Parameters[id].Type)) refs(named.t, named.v, out); }
+    };
+    if (typeof value === 'string') { for (const [, name] of value.matchAll(SSM)) if (stored.has(name)) refs(stored.get(name).t, stored.get(name).v, out); }
+    else if (Array.isArray(value)) value.forEach((v) => refs(t, v, out));
     else if (value && typeof value === 'object')
       for (const [k, v] of Object.entries(value)) {
         if (k === 'Ref') add(v);
-        else if (k === 'Fn::GetAtt') add(Array.isArray(v) ? v[0] : String(v).split('.')[0]);
+        else if (k === 'Fn::GetAtt') { const [id, ...rest] = [v].flat().join('.').split('.'); add(id, rest.join('.')); }
+        else if (k === 'Fn::GetStackOutput') { const from = stackCalled(v?.StackName); if (from) refs(from, from.doc.Outputs?.[v.OutputName]?.Value, out); }
         else if (k === 'Fn::ImportValue' && typeof v === 'string') (exported.get(v) || []).forEach((x) => out.add(x));
         else {
-          if (k === 'Fn::Sub') for (const [, id] of String(Array.isArray(v) ? v[0] : v).matchAll(/\$\{([\w]+)(?:\.[\w.]+)?\}/g)) add(id);
+          if (k === 'Fn::Sub') for (const [, id, rest] of String(Array.isArray(v) ? v[0] : v).matchAll(/\$\{([\w]+)(?:\.([\w.]+))?\}/g)) add(id, rest);
           refs(t, v, out);
         }
       }
@@ -128,13 +160,15 @@ export function readSystem(inputs) {
       if (typeof o.Export?.Name === 'string') exported.set(o.Export.Name, [...refs(t, o.Value)]);
 
   // The name a parameter gives to something in another stack: OrdersApiUrl and OrdersApiArn are both `OrdersApi`.
-  const FOREIGN = /(Arn|Ur[li]|Endpoint|Name|Id)$/;
+  const FOREIGN = /(Arn|Ur[li]|Endpoint|Name|Id|Ref)$/;
   function params(t, value, out = new Set()) {
-    const add = (id) => { if (Object.hasOwn(t.doc.Parameters || {}, id) && FOREIGN.test(id)) out.add(id.replace(FOREIGN, '')); };
-    if (Array.isArray(value)) value.forEach((v) => params(t, v, out));
+    const add = (id) => { if (Object.hasOwn(t.doc.Parameters || {}, id) && FOREIGN.test(id) && !refs(t, { Ref: id }).size) out.add(id.replace(FOREIGN, '')); };
+    if (typeof value === 'string') { for (const [, name] of value.matchAll(SSM)) if (!stored.has(name)) out.add(`what SSM parameter ${name} names`); }
+    else if (Array.isArray(value)) value.forEach((v) => params(t, v, out));
     else if (value && typeof value === 'object')
       for (const [k, v] of Object.entries(value)) {
         if (k === 'Ref') add(String(v));
+        else if (k === 'Fn::GetStackOutput' && !stackCalled(v?.StackName)) out.add(`${said(v?.OutputName) ?? 'an output'} of stack ${said(v?.StackName) ?? 'not stated'}`);
         else if (k === 'Fn::Sub') for (const [, id] of String(Array.isArray(v) ? v[0] : v).matchAll(/\$\{(\w+)\}/g)) add(id);
         params(t, v, out);
       }
@@ -186,7 +220,7 @@ export function readSystem(inputs) {
   for (const [, { t, p }] of ofType('AWS::ApiGateway::Authorizer')) link(at(t, p.RestApiId), at(t, [p.ProviderARNs, p.AuthorizerUri]), 'authorizer');
   for (const [k, { t, p }] of ofType('AWS::CloudFront::Distribution')) { link([k], at(t, p.DistributionConfig?.Origins), 'origin'); link(at(t, p.DistributionConfig?.WebACLId), [k], 'protects'); }
   for (const [, { t, p }] of ofType('AWS::WAFv2::WebACLAssociation')) link(at(t, p.WebACLArn), at(t, p.ResourceArn), 'protects');
-  for (const [k, { t, p }] of ofType('AWS::StepFunctions::StateMachine')) link([k], at(t, [p.DefinitionString, p.DefinitionSubstitutions]), 'runs');
+  for (const [k, { t, p }] of ofType('AWS::StepFunctions::StateMachine', 'AWS::Serverless::StateMachine')) link([k], at(t, [p.DefinitionString, p.Definition, p.DefinitionSubstitutions]), 'runs');
   for (const [k, { t, p }] of ofType('AWS::Lambda::Function', 'AWS::Serverless::Function')) { link([k], at(t, p.Environment), ENVIRONMENT); link([k], at(t, p.DeadLetterConfig), 'dead letter'); }
   for (const [k, { t, p }] of ofType('AWS::SQS::Queue')) link([k], at(t, p.RedrivePolicy), 'dead letter');
   for (const [k, { t, p }] of ofType('AWS::ECS::Service')) {
@@ -206,7 +240,7 @@ export function readSystem(inputs) {
     link(at(t, p.KinesisStreamSourceConfiguration?.KinesisStreamARN), [k], 'source');
     for (const [name, v] of Object.entries(p)) if (name.endsWith('DestinationConfiguration')) link([k], at(t, [v.BucketARN, v.DomainARN, v.ClusterJDBCURL, v.CollectionEndpoint]), 'delivers to');
   }
-  for (const [k, { t, p }] of ofType('AWS::Serverless::Function')) { // SAM writes triggers and grants on the function itself
+  for (const [k, { t, p }] of ofType('AWS::Serverless::Function', 'AWS::Serverless::StateMachine')) { // SAM writes triggers and grants on the function itself
     for (const e of Object.values(p.Events || {})) link(at(t, e.Properties), [k], 'triggers');
     for (const s of rows(p.Policies)) if (s && typeof s === 'object' && !s.Statement) for (const [name, v] of Object.entries(s)) link([k], at(t, v), `allowed by ${name}`);
   }
@@ -214,7 +248,7 @@ export function readSystem(inputs) {
   // What a role may do, from the policies attached to it, for each compute node that runs as that role.
   const VERBS = [[/:(Get|Query|Scan|BatchGet|List|Read|Receive)/i, 'reads'], [/:(Put|Update|Delete|BatchWrite|Write|Create|Abort)/i, 'writes'], [/:(Send|Publish)/i, 'sends'], [/:(Invoke|Start)/i, 'invokes'], [/:\*$|^\*$/, 'full access']];
   const verbsOf = (s) => { const v = VERBS.filter(([re]) => [s.Action || []].flat().some((a) => re.test(a))).map(([, w]) => w); return v.length ? v : ['allowed']; };
-  for (const [k, { t, p }] of ofType('AWS::Serverless::Function')) for (const s of rows(p.Policies).flatMap((d) => rows(d?.Statement))) if (s.Effect !== 'Deny') link([k], at(t, s.Resource), ...verbsOf(s));
+  for (const [k, { t, p }] of ofType('AWS::Serverless::Function', 'AWS::Serverless::StateMachine')) for (const s of rows(p.Policies).flatMap((d) => rows(d?.Statement))) if (s.Effect !== 'Deny') link([k], at(t, s.Resource), ...verbsOf(s));
   for (const [k, { t, p }] of ofType('AWS::MWAA::Environment')) link([k], at(t, p.SourceBucketArn), 'reads DAGs from');
   const roleOf = new Map();
   for (const [k, { t, type, p }] of all) {
@@ -257,7 +291,7 @@ export function readSystem(inputs) {
   for (const [k, { t, type, p }] of all) {
     if (!isNode(k)) continue;
     for (const x of params(t, p.Environment)) beyond(titled(k), x, ENVIRONMENT);
-    if (type !== 'AWS::Serverless::Function') continue;
+    if (!/^AWS::Serverless::(Function|StateMachine)$/.test(type)) continue;
     for (const x of params(t, rows(p.Policies).map((s) => rows(s?.Statement).map((q) => q.Resource)))) beyond(titled(k), x, 'allowed');
     for (const e of Object.values(p.Events || {})) for (const x of params(t, e.Properties)) beyond(x, titled(k), onEvent(e) || 'triggers');
   }
@@ -337,7 +371,7 @@ function print(inputs) {
   else console.log('connections: none found in the templates; read the code for them');
   for (const [e, why] of edges) { const [a, b] = e.split('\0\0'); console.log(`  ${titled(a)} -> ${titled(b)} (${[...why].join(', ')})`); }
   if (outside.size) console.log('connections with another stack (a template names the other end by a parameter)');
-  for (const [e, why] of outside) console.log(`  ${e} (${[...why].join(', ')})`);
+  for (const [e, why] of outside) console.log(`  ${clean(e)} (${[...why].map(clean).join(', ')})`);
   if (unread.length) console.log('unread (one names the other and no rule here says how; look at the code)');
   for (const [a, b, type] of unread) console.log(`  ${titled(a)} and ${titled(b)}, in ${clean(type).replace('AWS::', '')}`);
 }

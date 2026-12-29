@@ -161,3 +161,36 @@ test('input that is not a template fails and says what to do', () => {
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('SAM: the shared settings, the API an event does not name, a schedule and a state machine', () => {
+  fs.writeFileSync(path.join(tmp, 'sam.yaml'), `Transform: AWS::Serverless-2016-10-31
+Globals:
+  Function: { Runtime: nodejs24.x, Environment: { Variables: { TABLE: !Ref Orders } } }
+Resources:
+  Orders: { Type: AWS::DynamoDB::Table }
+  Create:
+    Type: AWS::Serverless::Function
+    Properties:
+      Events:
+        Post: { Type: Api, Properties: { Path: /orders, Method: post } }
+        Nightly: { Type: Schedule, Properties: { Schedule: rate(1 day) } }
+  Flow:
+    Type: AWS::Serverless::StateMachine
+    Properties: { DefinitionSubstitutions: { Fn: !GetAtt Create.Arn } }
+`);
+  const { stdout } = run(path.join(tmp, 'sam.yaml'));
+  for (const re of [/ServerlessRestApi -> Create \(triggers\)/, /CreateNightly -> Create \(rule target\)/, /Flow -> Create \(runs\)/, /Create -> Orders \(environment\)/, /AWS Step Functions: Flow/, /Create: nodejs24\.x/]) assert.match(stdout, re);
+  assert.doesNotMatch(stdout, /not classified/);
+});
+
+test('a link through a nested stack, a stack output or an SSM parameter is followed, or said when its other end is not here', () => {
+  const w = (n, d) => fs.writeFileSync(path.join(tmp, 'links', n), JSON.stringify(d)); fs.mkdirSync(path.join(tmp, 'links'));
+  const fn = (v) => ({ Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: { V: v } } } });
+  w('Top.template.json', { Resources: { Orders: { Type: 'AWS::DynamoDB::Table' }, Where: { Type: 'AWS::SSM::Parameter', Properties: { Name: '/app/table', Value: { Ref: 'Orders' } } },
+    Part: { Type: 'AWS::CloudFormation::Stack', Properties: { Parameters: { referencetoTopOrdersRef: { Ref: 'Orders' } } }, Metadata: { 'aws:asset:path': 'Part.nested.template.json' } }, Front: fn({ 'Fn::GetAtt': ['Part', 'Outputs.Inner'] }) }, Outputs: { Table: { Value: { Ref: 'Orders' } } } });
+  w('Part.nested.template.json', { Parameters: { referencetoTopOrdersRef: { Type: 'String' } }, Resources: { InnerFn: fn({ Ref: 'referencetoTopOrdersRef' }) }, Outputs: { Inner: { Value: { Ref: 'InnerFn' } } } });
+  w('Other.template.json', { Resources: { ByOutput: fn({ 'Fn::GetStackOutput': { StackName: 'Top', OutputName: 'Table' } }), BySsm: fn('{{resolve:ssm:/app/table}}'), Lost: fn('{{resolve:ssm:/else/where}}'), Gone: fn({ 'Fn::GetStackOutput': { StackName: 'Far', OutputName: 'Bus' } }), Nothing: null } });
+  const { stdout, stderr } = run(path.join(tmp, 'links'));
+  assert.equal(stderr, '');
+  for (const re of [/InnerFn -> Orders/, /Front -> InnerFn/, /ByOutput -> Orders/, /BySsm -> Orders/, /Lost -> what SSM parameter \/else\/where names/, /Gone -> Bus of stack Far/]) assert.match(stdout, re);
+});

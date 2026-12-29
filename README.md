@@ -36,6 +36,10 @@ rendered PNG before it finishes. The first run downloads AWS's icon package once
 `~/.cache/aws-architecture-icons/`; later runs are offline. It needs Node 22 or later and `unzip`. The PNG is drawn by the Chrome, Chromium or Edge
 already on the machine; without one you still get the SVG.
 
+In Claude.ai: download `aws-architecture-diagram-skill.zip` from the
+[latest release](https://github.com/Andrew-Chemis/aws-architecture-diagrams/releases/latest) and upload it as a skill in
+Settings. The icon download needs network access to `aws.amazon.com` and `d1.awsstatic.com`.
+
 Other prompts that work:
 
 - "Draw an AWS architecture diagram for a serverless API: API Gateway, Lambda and DynamoDB behind Cognito."
@@ -97,12 +101,29 @@ site: group region "us-west-2" kind=aws-region web
 `--pack` needs a Lede release that lists it in `lede build --help`. Each release here also carries `aws.pack.json`
 by itself. `skills/aws-architecture-diagram/reference/lede.md` lists the kinds.
 
+## What runs, and what Claude reads
+
+The scripts run on your machine. They read the files you name, download the icons from AWS, and send nothing anywhere.
+Claude reads what the inventory prints: names, types, connections and a few settings such as ports and schedules, never
+the values of environment variables. For Terraform and plain code there is no inventory, so Claude reads the files
+themselves and nothing checks that list for it. A layout file that holds an account ID, an ARN or something shaped like a key is refused before
+anything is written; an account ID you want shown needs `--allow-ids`.
+
+## Update and remove
+
+- Claude Code: `claude plugin marketplace update aws-architecture-diagrams`, then `claude plugin update aws-architecture-diagrams@aws-architecture-diagrams`.
+  `claude plugin uninstall aws-architecture-diagrams@aws-architecture-diagrams` removes it.
+- Claude.ai: upload the new zip, or delete the skill in Settings.
+- Icons: `aws-icons.mjs fetch --update` gets a newer package; delete `~/.cache/aws-architecture-icons/` to remove them.
+
+Your version is the tag on the [releases page](https://github.com/Andrew-Chemis/aws-architecture-diagrams/releases). Diagrams you
+have made keep working: an SVG holds everything it shows.
+
 ## Compared with AWS's own tools
 
 AWS Labs publishes a skill with the same name, `aws-architecture-diagram`, in
 [`awslabs/agent-plugins`](https://github.com/awslabs/agent-plugins). It writes draw.io XML with draw.io's built-in AWS
-shapes. This one draws the official icon files in a plain SVG and lints the result. On the same request (2026-12-28, two
-runs each) it used about 32% fewer tokens in less than half the time; the AWS Labs skill needs no download, opens
+shapes. This one draws the official icon files in a plain SVG and lints the result. The AWS Labs skill needs no download, opens
 straight in draw.io and adds numbered steps with a legend panel.
 
 The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws), which AWS calls the successor to the AWS Labs
@@ -125,9 +146,10 @@ node skills/aws-architecture-diagram/scripts/inventory.mjs cdk.out
 node skills/aws-architecture-diagram/scripts/compare.mjs docs/architecture.src.svg cdk.out
 ```
 
-`compare.mjs` ties an icon to its resources through `from="Orders, OrdersReplica"` on the placeholder, using the names the
-inventory prints. What a diagram leaves out on purpose goes in a comment in the source:
-`<!-- left out: AuditLog, Worker -> Metrics -->`.
+`compare.mjs` ties an icon to the resource it is named after: "Create order" is `CreateOrderFunction`. Where the picture uses
+another name, add `from:OrdersTable` to that line of the layout file (`from="Orders, OrdersReplica"` in a source written by hand), using the
+names the inventory prints. What a diagram leaves out on purpose is named in a `note`, or in a comment: `# left out: AuditLog, Worker -> Metrics`
+in a layout file, `<!-- left out: … -->` in a source. In a drawing of numbered steps it checks the services and not the connections.
 
 ## Develop
 

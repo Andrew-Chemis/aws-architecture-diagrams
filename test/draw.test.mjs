@@ -63,7 +63,7 @@ test('a gateway above two zones sits on the VPC border, forks to both, and the o
   const { stderr, src, seen } = draw(`users users "Customers" @1-2,0\nvpc vpc "VPC" {\n  igw igw "Gateway" @1-2,1\n${zone(1, 1)}${zone(2, 2)}  svc group "Service" "sg:ServiceGroup" @1-2,3\n}\nusers -> igw "HTTPS"\nigw -> n1 "HTTPS"\nigw -> n2 "HTTPS"\nn1 -> svc\nn2 -> svc`);
   assert.equal(stderr, '');
   assert.deepEqual(names(seen).toSorted(), ['Customers > Gateway', 'Gateway > Node 1', 'Gateway > Node 2', 'Node 1 > Task 1', 'Node 2 > Task 1'].toSorted());
-  const [one, two] = ['n1', 'n2'].map((n) => src.match(new RegExp(`from="igw -> ${n}" d="(M\\S+ \\S+)`))[1]);
+  const [one, two] = ['n1', 'n2'].map((n) => src.match(new RegExp(`from="igw -&gt; ${n}" d="(M\\S+ \\S+)`))[1]);
   assert.equal(one, two, 'both lines start as one');
   assert.equal(src.match(/>HTTPS</g).length, 1, 'the fork does not repeat the label of the line that comes in');
   const at = (re) => { const m = src.match(re); return m.slice(1).map(Number); };
@@ -83,8 +83,42 @@ test('a line to one database of a cluster asks whether the source says so', () =
 test('--drawio and --dark work from a layout file', () => {
   const { base, stderr } = draw(example, '--drawio', '--dark');
   assert.equal(stderr, '');
-  assert.match(fs.readFileSync(`${base}.drawio`, 'utf8'), /mxGraphModel/);
-  assert.match(fs.readFileSync(`${base}.svg`, 'utf8'), /#161616/);
+  assert.match(fs.readFileSync(`${base}-dark.drawio`, 'utf8'), /mxGraphModel/);
+  assert.match(fs.readFileSync(`${base}-dark.svg`, 'utf8'), /#161616/);
+  assert.ok(!fs.existsSync(`${base}.svg`), 'a dark drawing never takes the place of the light one');
+});
+
+test('--dark leaves no light fill behind light text', () => {
+  const { base } = draw(example, '--dark');
+  for (const [, c] of fs.readFileSync(`${base}-dark.svg`, 'utf8').matchAll(/<rect[^>]* fill="#([\da-f]{6})"/gi)) assert.ok(c.match(/../g).every((v) => parseInt(v, 16) < 0x60), `a box filled with #${c}`);
+});
+
+test('a secret or an account ID anywhere in a layout file stops it before a file is written', () => {
+  for (const [line, says] of [['# key sk-ant-api03-abcdefghijklmnopqrstuv', /secret/], ['note "acct_123456789012"', /account ID/], ['# arn:aws:s3:::orders', /account ID/], ['note "x_AKIAABCDEFGHIJKLMNOP"', /secret/]]) {
+    const r = draw(`a lambda "A" @1,1\n${line}`);
+    assert.equal(r.status, 1); assert.match(r.stderr, says); assert.equal(r.src, '', line);
+  }
+  assert.equal(draw('a lambda "A" "acct 123456789012" @1,1', '--allow-ids').status, 0);
+  assert.equal(draw('a lambda "task-scheduler-for-nightly-billing" @1,1').status, 0);
+});
+
+test('any name or label is drawn as written', () => {
+  const r = draw('a<x lambda "A" "url(https://example.com)" @1,1\nb&"y" lambda "B" "sets onload= itself" @2,1');
+  assert.doesNotMatch(r.stderr, /nothing may be fetched|event handlers/);
+  const t = draw('a<x lambda "A" "url(https://example.com)" @1,1\nb&c lambda "B" "sets onload= itself" @2,1\na<x -> b&c "R&D"');
+  assert.equal(t.stderr, '');
+  assert.match(t.src, /from="a&lt;x -&gt; b&amp;c"/);
+});
+
+test('a word people use for a service finds that service, and a service with no icon is a plain card', () => {
+  const r = draw('a function "A" @1,1\nb table "B" @2,1\nc events "C" @3,1\nd card "Some service" "no icon" @1,2\na -> b');
+  assert.equal(r.stderr, '');
+  assert.deepEqual([...r.src.matchAll(/<aws-icon name="(\S+)"/g)].map((m) => m[1]).toSorted(), ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-EventBridge_48']);
+  assert.match(draw('a nothing-like-it "A" @1,1').stderr, /or write card with no icon/);
+});
+
+test('--traffic on numbered steps says why it does nothing', () => {
+  assert.match(draw('step "One" {\n  lambda "A"\n}\nthen eventbridge "Done"\nstep "Two" {\n  lambda "B"\n}', '--traffic').stderr, /the steps already show/);
 });
 
 test('a mistake in a layout file is named with its line', () => {
@@ -113,7 +147,7 @@ test('a list draws its services as rows, and lines go to the list or to one row 
   const rows = [...src.matchAll(/<aws-icon[^>]* x="(\d+)" y="(\d+)" size="32"/g)].map((m) => [+m[1], +m[2]]);
   assert.equal(rows[0][0], rows[1][0]);
   assert.equal(rows[1][1] - rows[0][1], 40);
-  const path = src.match(/from="tab -> b" d="M\d+ (\d+)/);
+  const path = src.match(/from="tab -&gt; b" d="M\d+ (\d+)/);
   assert.equal(+path[1], rows[1][1] + 16, 'the line leaves level with its row');
   assert.doesNotMatch(r.stdout + r.stderr, /tight|crosses|step in it/);
 });

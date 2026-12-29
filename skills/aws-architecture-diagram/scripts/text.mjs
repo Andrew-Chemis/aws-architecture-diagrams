@@ -4,7 +4,7 @@ import { wide } from './layout.mjs';
 export const INK = '#232F3E', MUTED = '#5F6B7A';
 export const COLORS = { ink: INK, blue: '#0972D3', purple: '#A21CAF', green: '#2E7D32', grey: MUTED, gray: MUTED };
 export const up = (v, m = 8) => Math.ceil(v / m) * m;
-export const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A line's words: those in quotes, the others, and the first of either. */
 export function tokens(line) {
@@ -39,9 +39,9 @@ export function page(doc, { right, bottom, says, out, lines }) {
   if (doc.title) head.push(`  <text class="title" x="40" y="48">${esc(doc.title)}</text>`);
   if (doc.subtitle) head.push(`  <text class="subtitle" x="40" y="${doc.title ? 70 : 48}">${esc(doc.subtitle)}</text>`);
   const marker = (f) => `    <marker id="a-${f.cls}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="${f.color}"/></marker>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img"${doc.steps ? ' class="steps"' : ''} viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
   <title>${esc(doc.title || 'AWS architecture')}</title>
-  <desc>${esc(`${doc.subtitle ? `${doc.subtitle}. ` : ''}${says || doc.title}`)}</desc>
+  <desc>${esc(`${doc.subtitle ? `${doc.subtitle}. ` : ''}${says || doc.title || 'AWS architecture'}`)}</desc>
   <defs>
 ${lines.map(marker).join('\n')}
     <style>

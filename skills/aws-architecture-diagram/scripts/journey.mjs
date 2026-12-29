@@ -168,6 +168,6 @@ export function svg(doc, iconOf) {
     over.push(`  <path class="edge ${event ? 'event' : 'next'}" from="${esc(s.name)} -> ${esc(steps[k + 1].name)}" d="M${X[k] + w + 4} ${lineY} H${X[k + 1] - 4}"/>`);
     says.push(`${s.name} to ${steps[k + 1].name} (${lines.join(' ')})`);
   });
-  return page(doc, { right, bottom: y, says: says.join('; '), out: [...out, ...over], lines: [
+  return page({ ...doc, steps: true }, { right, bottom: y, says: says.join('; '), out: [...out, ...over], lines: [
     ['event', COLORS.purple, '6 4'], ['next', COLORS.blue], ['call', COLORS.green]].map(([cls, color, dash]) => ({ cls, color, dash })) });
 }

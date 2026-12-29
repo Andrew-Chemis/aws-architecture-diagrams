@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // draw.mjs: turns a short layout file into a finished diagram: places it on a grid, routes and labels the lines, checks it, puts the icons in.
-//   draw.mjs <diagram.txt> [--drawio] [--dark] [--traffic]     writes diagram.src.svg, diagram.svg and diagram.png beside it
+//   draw.mjs <diagram.txt> [--drawio] [--dark] [--traffic]     writes diagram.src.svg, diagram.svg and diagram.png beside it; --dark writes diagram-dark.svg and .png
 // The format is in SKILL.md.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { embed, drawio, fetchIcons, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
+import { embed, drawio, fetchIcons, leaks, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
 import { wide, ZONE_GAP } from './layout.mjs';
 import { meets, placeLabels, route } from './route.mjs';
 import { COLORS, esc, INK, MUTED, page, tokens as words, up } from './text.mjs';
@@ -53,7 +53,7 @@ export function read(text) {
     const [kind, icon] = b.split(':'), at = bare.find((w) => w.startsWith('@')), cells = at?.match(/^@(\d+)(?:-(\d+))?,(\d+)(?:-(\d+))?$/);
     if (at && !cells) fail(`${at} is not a place; write @column,row or @1-2,3-4`);
     const item = { id: a, type: open.at(-1)?.kind === 'list' ? 'row' : ['card', 'list'].includes(kind) ? 'card' : GROUPS[kind] ? 'group' : 'node', kind, icon: ['card', 'list'].includes(kind) ? icon : GROUPS[kind] ? null : b, lines: strings, kids: [], parent: open.at(-1) ?? null, line: i + 1,
-      color: bare.slice(2).map((w) => COLORS[w]).find(Boolean) };
+      color: bare.slice(2).map((w) => COLORS[w]).find(Boolean), from: bare.find((w) => w.startsWith('from:'))?.slice(5) };
     if (cells) { const [, c1, c2 = c1, r1, r2 = r1] = cells; item.cells = { c1: +c1, c2: +c2, r1: +r1, r2: +r2 }; }
     doc.items.set(a, item);
     item.parent?.kids.push(item);
@@ -501,6 +501,7 @@ function pathOf(pts) {
 
 export function svg(doc, laid, iconOf, mainColor) {
   const out = [], { boxes, leaves, drawn } = laid;
+  const tie = (n) => (n.from ? ` from="${esc(n.from)}"` : ''); // the resources it stands for, for compare.mjs
   const text = (cls, x, y, t, more = '') => out.push(`  <text class="${cls}" x="${x}" y="${y}"${more}>${esc(t)}</text>`);
   const rect = (b, cls, fill, stroke, dash) => out.push(`  <rect${cls ? ` class="${cls}"${cls === 'card' ? ' rx="6"' : cls === 'tag' ? ' rx="8"' : ''}` : ''} x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="${fill}" stroke="${stroke}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
 
@@ -518,7 +519,7 @@ export function svg(doc, laid, iconOf, mainColor) {
     // A subnet is a plain tinted block, as in AWS's own pictures.
     rect(b.rect, b.type === 'card' ? 'card' : b.over ? 'over' : b.out ? 'zone' : '', (!b.over && fill) || 'none', ['public', 'private'].includes(b.kind) ? fill : stroke, dash);
     const at = titleBox(b), pad = icon ? 40 : 12, ink = TITLES[b.kind] ?? INK;
-    if (icon) out.push(`  <aws-icon name="${icon}" x="${b.aisle ? b.rect.x0 : at.side === 'end' ? at.x1 - 32 : at.x0}" y="${b.aisle ? b.rect.y0 : at.low ? at.y1 - 32 : at.y0}" size="32"/>`);
+    if (icon) out.push(`  <aws-icon name="${icon}"${tie(b)} x="${b.aisle ? b.rect.x0 : at.side === 'end' ? at.x1 - 32 : at.x0}" y="${b.aisle ? b.rect.y0 : at.low ? at.y1 - 32 : at.y0}" size="32"/>`);
     if (b.aisle) {
       if (!b.lines.length) continue;
       rect(at, 'tag', '#FFFFFF', stroke);
@@ -532,30 +533,30 @@ export function svg(doc, laid, iconOf, mainColor) {
   for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.bar ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
   // A gateway on a border hides it.
   for (const n of leaves.filter((l) => l.beside)) out.push(`  <rect x="${n.cx - 28}" y="${n.cy - 20}" width="56" height="8" fill="#FFFFFF"/>`);
-  for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${e.from} -> ${e.to}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a-f${doc.flows.indexOf(e.style)})"` : ''}/>`);
+  for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${esc(`${e.from} -> ${e.to}`)}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a-f${doc.flows.indexOf(e.style)})"` : ''}/>`);
   for (const e of drawn.filter((q) => q.spot)) {
     const { box: b, anchor } = e.spot, lx = anchor === 'middle' ? (b.x0 + b.x1) / 2 : anchor === 'end' ? b.x1 : b.x0;
     e.lines.forEach((l, k) => text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, b.y0 + 10 + 14 * k, l, ` fill="${e.head && !k ? MUTED : e.style.color}"`));
   }
   for (const l of leaves.filter((n) => n.rows)) {
     const { x0, y0 } = l.rect, tx = x0 + (l.icon ? 40 : 12);
-    if (l.icon) out.push(`  <aws-icon name="${iconOf(l)}" x="${x0}" y="${y0}" size="32"/>`);
+    if (l.icon) out.push(`  <aws-icon name="${iconOf(l)}" x="${x0}" y="${y0}" size="32"${tie(l)}/>`);
     l.lines.forEach((t, k) => text(k ? 'group more' : 'group part', tx, l.strip ? l.cy + (l.lines.length > 1 ? -2 : 4) + LINE * k : y0 + (l.icon && l.lines.length > 1 ? 14 : 22) + LINE * k, t, ` fill="${k ? MUTED : INK}"`));
     for (const q of l.rows) {
       const qx = l.strip ? up(x0 + q.dx, 4) : x0 + 12;
-      out.push(`  <aws-icon name="${iconOf(q)}" x="${qx}" y="${q.cy - 16}" size="32"/>`);
+      out.push(`  <aws-icon name="${iconOf(q)}" x="${qx}" y="${q.cy - 16}" size="32"${tie(q)}/>`);
       const two = q.lines.length > 1;
       q.lines.slice(0, 2).forEach((t, k) => text(k ? 'sub from' : 'name from', qx + 40, q.cy + (two ? -2 : 4) + LINE * k, t));
     }
   }
   for (const n of leaves.filter((l) => l.bar)) {
     const x = n.rect.x0 + 12, y = n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
-    out.push(`  <aws-icon name="${iconOf(n)}" x="${x}" y="${n.cy - 24}" size="48"/>`);
+    out.push(`  <aws-icon name="${iconOf(n)}" x="${x}" y="${n.cy - 24}" size="48"${tie(n)}/>`);
     n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from part', x + 60, y + LINE * k, l));
   }
   for (const n of leaves.filter((l) => !l.rows && !l.bar)) {
     if (n.beside) { n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', n.cx + n.nameX, n.cy + 5 + LINE * k, l)); }
-    if (n.icon) out.push(`  <aws-icon name="${iconOf(n)}" x="${n.cx - 24}" y="${n.cy - 24}" size="48"/>`);
+    if (n.icon) out.push(`  <aws-icon name="${iconOf(n)}" x="${n.cx - 24}" y="${n.cy - 24}" size="48"${tie(n)}/>`);
     if (n.beside) continue;
     const y = n.icon ? n.cy + 40 : n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
     n.lines.forEach((l, k) => text(k ? 'sub' : 'name', n.cx, y + LINE * k + (k && n.icon ? 1 : 0), l));
@@ -580,7 +581,7 @@ function icons(items, index, aliases) {
     const hits = known ? [known] : search(index, unalias(word, aliases)).concat(search(index, word.split(/[-_]/).map((w) => unalias(w, aliases)).join(' ')));
     const name = hits.find((h) => !/_Dark$/.test(h));
     if (name && index[name]) names.set(i, name);
-    else errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find`);
+    else errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find, or write card with no icon when AWS has none`);
   }
   return { names, errors };
 }
@@ -589,6 +590,8 @@ async function main(args) {
   const input = args.find((a) => !a.startsWith('--')), die = (m) => { console.error(m); process.exit(1); };
   if (!input) die('usage: draw.mjs <diagram.txt> [--drawio] [--dark] [--traffic]');
   const written = fs.readFileSync(input, 'utf8'), kind = [journey, vpc].find((k) => k.isKind(written));
+  const private_ = leaks(written, args.includes('--allow-ids'));
+  if (private_.length) die(`${input}:\n- ${private_.join('\n- ')}`);
   const { doc, errors } = (kind?.read ?? read)(written);
   await fetchIcons(false);
   const index = load();
@@ -599,17 +602,21 @@ async function main(args) {
   if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
   const iconOf = (i) => found.names.get(i), base = input.replace(/\.[^.\\/]+$/, ''), flags = { dark: args.includes('--dark'), allowIds: args.includes('--allow-ids') };
   const finish = async () => {
-    embed(`${base}.src.svg`, `${base}.svg`, flags);
-    if (args.includes('--drawio')) drawio(`${base}.src.svg`, `${base}.drawio`, flags);
-    if (!await png(`${base}.svg`, `${base}.png`)) console.log(NO_BROWSER);
+    const to = `${base}${flags.dark ? '-dark' : ''}`; // the light files stay
+    embed(`${base}.src.svg`, `${to}.svg`, flags);
+    if (args.includes('--drawio')) drawio(`${base}.src.svg`, `${to}.drawio`, flags);
+    if (!await png(`${to}.svg`, `${to}.png`)) console.log(NO_BROWSER);
   };
+  // `# left out: AuditLog` in the layout file is a note for compare.mjs, so the source keeps it.
+  const save = (svg) => fs.writeFileSync(`${base}.src.svg`, svg.replace('</defs>', () => ['</defs>', ...[...written.matchAll(/^\s*#\s*(left out:.*)$/gim)].map((m) => `  <!-- ${m[1].replace(/--+/g, '-').trim()} -->`)].join('\n')));
   // The colour of a service's own tile, for the border of its card.
   const mainColor = (name) => fs.readFileSync(index[name], 'utf8').match(/fill="(#[\dA-Fa-f]{6})"/)?.[1].toUpperCase().replace('#FFFFFF', INK) ?? INK;
+  if (args.includes('--traffic') && kind === journey) die(`${input}: the steps already show which way requests go; --traffic is for a map or a VPC`);
   if (args.includes('--traffic') && kind !== vpc && !doc.ways?.length) die(`${input}: say which way requests go, a line for each, and run it again:\nway internet alb service db`);
-  if (kind) { fs.writeFileSync(`${base}.src.svg`, kind.svg(doc, iconOf, mainColor, { traffic: args.includes('--traffic') })); return finish(); }
+  if (kind) { save(kind.svg(doc, iconOf, mainColor, { traffic: args.includes('--traffic') })); return finish(); }
   const laid = lay(doc);
   if (laid.lost.length) die(`${input}: no way through for\n- ${laid.lost.map((e) => `line ${e.line}: ${e.from} to ${e.to}`).join('\n- ')}\nMove one end, or leave an empty column or row beside it.`);
-  fs.writeFileSync(`${base}.src.svg`, svg(doc, laid, iconOf, mainColor));
+  save(svg(doc, laid, iconOf, mainColor));
   for (const e of doc.edges) {
     const end = [e.from, e.to].map((id) => doc.items.get(id)).find((i) => i.type === 'node' && /\b(writer|reader|replica|primary)\b/i.test(i.lines.join(' ')) && [...doc.items.values()].some((g) => g.over && g.cells.r1 === i.cells.r1 && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2));
     if (end) console.log(`line ${e.line}: does the source say this one uses "${end.lines[0]}"? If not, end the line at the outline round the cluster.`);

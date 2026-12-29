@@ -48,4 +48,42 @@ test('two versions: what was renamed and moved, and nothing else', () => {
   assert.doesNotMatch(r.stdout, /moved|removed "/);
 });
 
+// Drawn from a layout file, with stand-in icons.
+const icons = path.join(tmp, 'icons'); fs.mkdirSync(icons);
+for (const n of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-Simple-Storage-Service_48', 'Arch_Amazon-EventBridge_48']) fs.writeFileSync(path.join(icons, `${n}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
+const drawn = (name, text) => {
+  fs.writeFileSync(path.join(tmp, `${name}.txt`), text);
+  const r = spawnSync('node', [`${root}skills/aws-architecture-diagram/scripts/draw.mjs`, path.join(tmp, `${name}.txt`)], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return path.join(tmp, `${name}.src.svg`);
+};
+const orders = path.join(tmp, 'orders.yaml');
+fs.writeFileSync(orders, `Resources:
+  CreateOrderFunction:
+    Type: AWS::Lambda::Function
+    Properties: { Role: !GetAtt Role.Arn }
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      Policies: [{ PolicyDocument: { Statement: [{ Effect: Allow, Action: 'dynamodb:PutItem', Resource: !GetAtt OrdersTable.Arn }] } }]
+  OrdersTable: { Type: AWS::DynamoDB::Table }
+  T9: { Type: AWS::DynamoDB::Table }
+  AuditLog: { Type: AWS::S3::Bucket }
+`);
+
+test('a drawing from a layout file is tied to its templates by its names', () => {
+  const map = 'a lambda "Create order" @1,1\nb dynamodb "Orders" @2,1\nc dynamodb "Stock" from:T9 @1,2\na -> b "PutItem"\nnote "Not drawn: AuditLog."';
+  assert.equal(run(drawn('ok', map), orders).status, 0, run(path.join(tmp, 'ok.src.svg'), orders).stdout);
+  const cut = run(drawn('cut', map.replace('a -> b "PutItem"\n', '')), orders);
+  assert.equal(cut.status, 1); assert.match(cut.stdout, /CreateOrderFunction -> OrdersTable .* not drawn/);
+  assert.match(run(drawn('few', map.replace('note "Not drawn: AuditLog."', '')), orders).stdout, /AuditLog \(Amazon S3\) is in the templates, not in the diagram/);
+  assert.equal(run(drawn('left', map.replace('note "Not drawn: AuditLog."', '# left out: AuditLog')), orders).status, 0);
+  assert.match(run(drawn('gone', map.replace('from:T9', 'from:T8')), orders).stdout, /is from T8, which is not in the templates/);
+});
+
+test('a drawing of numbered steps is held against the services, not the connections', () => {
+  const r = run(drawn('steps', 'step "Order" {\n  lambda "CreateOrder"\n  dynamodb "Orders"\n}\nthen eventbridge "OrderCreated"\nstep "Keep" {\n  dynamodb "T9"\n  s3 "AuditLog"\n}'), orders);
+  assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /connections are not compared/);
+});
+
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

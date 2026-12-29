@@ -39,7 +39,7 @@ In drawing order: paper, title, groups from the outside in, cards, lines, line l
 - A line is horizontal and vertical pieces with 8px elbows. It ends 4px from an icon, a border or the text under an icon, never
   runs through a thing or a label, and stays 16px from a line beside it.
 - Leave 16px between a box and what is in it, 8px in a card. Groups nest whole or stay apart; a card and a security group may lie across them.
-- `from` holds the inventory's names for what an icon or a box stands for, comma-separated. `compare.mjs` needs it, and neither it nor
+- `from` holds the inventory's names for what an icon or a box stands for, comma-separated. `compare.mjs` uses it when the name under the icon is not the resource's own, and neither it nor
   `<!-- left out: AssetBucket, Worker -> AuditLog -->` reaches the built file. A thing inside another's box counts as connected to it.
 - The lint stops secrets, account IDs and ARNs. `--allow-ids` lets IDs through when the person asked for them.
 

@@ -20,9 +20,9 @@ the Node it finds, also when `node` is not on the PATH, so do not search the dis
    If it names a fault, fix that line and run it again; a note about two lines that cross needs nothing.
 3. **Look** at the PNG once (no browser: no PNG, and the checks have to do; install nothing). Change the layout file only for something a reader would trip on: a long detour, a label far from
    its line, a wrong fact. That is one more run at most.
-4. **Answer** briefly: the files, what is left out or assumed.
+4. **Answer** briefly: where the files are, what is left out or assumed.
 
-For steps and for VPCs there is a shorter kind of file (see Placing). Add `--drawio` for an editable draw.io file (when the person will edit by hand), `--dark` for a dark one.
+For steps and for VPCs there is a shorter kind of file (see Placing). Add `--drawio` for an editable draw.io file (when the person will edit by hand), `--dark` for a dark one (`architecture-dark.svg`).
 
 ## What to show
 
@@ -33,6 +33,7 @@ For an engineer who has not seen this system:
 - Both Availability Zones, with subnets and address ranges, when a VPC is in the source.
 - What each line carries: event, path, verb, port. One flow per kind of traffic, each in its own colour.
 - Leave out roles, policies, log groups, route tables and helpers, and say so in a `note`.
+- Too much for one readable picture: an overview with a box for each part, and a file for each part, with the same names.
 - Asked for something simple, an overview or a slide: 6 to 9 services, one line under each, one or two flows.
 
 ## Layout file
@@ -100,8 +101,8 @@ Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits 
 ## Icons
 
 They come from AWS once, to `~/.cache/aws-architecture-icons`; AWS gives no right to redistribute them. Never commit that folder,
-never recolour or redraw an icon, and use the closest official one when a service has none (`sh $S/node.sh aws-icons.mjs find <word>`). If AWS's
-site is blocked, ask the person to allow `aws.amazon.com` and `d1.awsstatic.com`.
+never recolour or redraw an icon. Look a name up with `sh $S/node.sh aws-icons.mjs find <word>`; a service AWS has no icon for is a plain `card "Name"`, never
+another service's icon. If AWS's site is blocked, ask the person to allow `aws.amazon.com` and `d1.awsstatic.com`, or to download the package and set `AWS_ICONS_ZIP`.
 
 ## Changes
 

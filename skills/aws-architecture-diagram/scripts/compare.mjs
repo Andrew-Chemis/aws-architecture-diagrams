@@ -2,18 +2,25 @@
 // compare.mjs: is a diagram still true, and what moved?
 //   compare.mjs <diagram.src.svg> <template.json | template.yaml | cdk.out>...   the diagram against its templates; exits 1 when they disagree
 //   compare.mjs <old.src.svg> <new.src.svg>                                      what an update added, removed, renamed and moved
-// An icon or a box says what it stands for with from="Orders" (the inventory's name; several with commas). What was left out on purpose
-// goes in a comment in the source: <!-- left out: AssetBucket, Worker -> AuditLog -->
+// An icon stands for the resource whose name is under it ("Create order" for CreateOrderFunction), or for what it says itself: from="Orders" in
+// the source, from:Orders in a layout file (the inventory's name; several with commas). What was left out on purpose goes in a comment in
+// the source, <!-- left out: AssetBucket, Worker -> AuditLog -->, or in the layout file, # left out: AssetBucket
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fromKey, list, parse, structure } from './aws-icons.mjs';
 import { isFirm, NODES, readSystem } from './inventory.mjs';
 
-const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); return { ...structure(doc), comments: doc.comments }; };
+const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); return { ...structure(doc), doc, comments: doc.comments }; };
+
+// A name without its case, its punctuation and the word for its kind: `Create order`, `create-order` and `CreateOrderFunction` are one.
+const flat = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
+const KIND = /(function|lambda|fn|handler|table|queue|topic|bucket|api|service|statemachine|cluster|repository|distribution|userpool|eventbus)$/;
+const short = (s) => { const f = flat(s), cut = f.replace(KIND, ''); return cut.length > 2 ? cut : f; };
+const PHYSICAL = ['Name', 'FunctionName', 'TableName', 'QueueName', 'TopicName', 'BucketName', 'RepositoryName', 'ServiceName', 'StateMachineName', 'UserPoolName', 'PipelineName', 'DBClusterIdentifier', 'DomainName'];
 
 /** A diagram against its templates: `problems` are disagreements, `notes` are for a person to judge, and the counts score a drawing. */
 export function againstTemplates(file, inputs) {
-  const { nodes: icons, boxes, edges, comments } = open(file), nodes = [...icons, ...boxes];
+  const { nodes: icons, boxes, edges: lines, comments, doc } = open(file), nodes = [...icons, ...boxes];
   const sys = readSystem(inputs);
   const nodeKeys = [...sys.all.keys()].filter(sys.isNode);
   const any = Map.groupBy(sys.all.keys(), sys.label); // a gateway or a subnet may be named too
@@ -22,12 +29,30 @@ export function againstTemplates(file, inputs) {
   const leftOut = comments.flatMap((c) => list(c.match(/^left out:([\s\S]*)$/i)?.[1].replace(/\s+/g, ' ')));
   const tied = new Map(); // node to the resources it stands for
   const loose = [];
+  // The names a resource goes by: the inventory's whole name, its last parts (CDK writes long ones as Stack123-main-EventRule), and the one it has in AWS.
+  const names = new Map(nodeKeys.map((k) => { const parts = sys.label(k).split('/'); const tails = (parts.at(-1).split('-').map((_, i, all) => all.slice(i).join('')).filter((x) => x.length > 7)); return [k, [...parts.map((_, i) => parts.slice(i).join('')), ...tails, sys.all.get(k).id, ...PHYSICAL.map((n) => sys.all.get(k).p[n]).filter((v) => typeof v === 'string')]]; }));
+  const called = (texts, service) => {
+    for (const as of [flat, short]) {
+      const said = new Set(texts.map(as).filter(Boolean)), hits = nodeKeys.filter((k) => names.get(k).some((n) => said.has(as(n)))), same = hits.filter((k) => service(NODES[sys.all.get(k).type]));
+      if (same.length || hits.length) return same.length ? same : hits;
+    }
+    return [];
+  };
+  const own = (icon) => (service) => flat(icon).includes(flat(service.replace(/^(Amazon|AWS) /, '')));
   for (const n of nodes) {
     const { from } = n;
     for (const name of from) if (!any.has(name)) problems.push(`"${n.shown}" is from ${name}, which is not in the templates`);
     if (from.length) tied.set(n, new Set(from.flatMap((name) => any.get(name) || [])));
-    else if (/^Arch_/.test(n.it.a.name) && n.labels.length) loose.push(n);
+    else if (n.labels.length) {
+      const hits = called(n.labels.map((l) => l.text), own(n.it.a.name ?? ''));
+      if (hits.length) tied.set(n, new Set(hits));
+      else if (/^Arch_/.test(n.it.a.name)) loose.push(n);
+    }
   }
+  // A line drawn from a layout file says which two it joins, also where it ends at neither's icon.
+  const byName = new Map();
+  const end = (name) => { if (!byName.has(name)) { const hits = called([name], () => false); byName.set(name, hits.length ? { shown: name, labels: [], from: [] } : null); if (hits.length) tied.set(byName.get(name), new Set(hits)); } return byName.get(name) ?? undefined; };
+  const edges = lines.map((e) => { const [a, b] = (e.it.a.from ?? '').split(' -> '); return b ? { ...e, from: tied.has(e.from) ? e.from : end(a) ?? e.from, to: tied.has(e.to) ? e.to : end(b) ?? e.to } : e; });
   const taken = new Set([...tied.values()].flatMap((s) => [...s]));
   for (const n of loose) { // no `from`: a service with one resource left can only be that one
     const service = n.labels[0].text, all = byService.get(service) || [], left = all.filter((k) => !taken.has(k));
@@ -35,7 +60,10 @@ export function againstTemplates(file, inputs) {
     else if (all.length) notes.push(`"${n.shown}" has no from="…", so it is compared with nothing; the templates have ${all.map(sys.label).join(', ')}`);
     else if (Object.values(NODES).includes(service)) problems.push(`"${n.shown}" is drawn and the templates have no ${service}`);
   }
-  for (const [name, keys] of byLabel) if (!keys.some((k) => taken.has(k)) && !leftOut.includes(name)) problems.push(`${name} (${NODES[sys.all.get(keys[0]).type]}) is in the templates, not in the diagram and not in its "left out" comment`);
+  // Written in the picture without an icon of its own, as in a table or a note, is shown or left out on purpose: the reader knows of it.
+  const written = doc.items.filter((i) => i.tag === 'text').map((i) => i.text.split(/[\s,;:()]+/).map(flat).filter(Boolean)), runs = new Set(written.flatMap((w) => w.flatMap((_, i) => w.slice(i, i + 6).map((_x, j) => w.slice(i, i + j + 1).join('')))));
+  const told = (keys) => keys.some((k) => names.get(k).some((n) => flat(n).length > 3 && runs.has(flat(n))));
+  for (const [name, keys] of byLabel) if (!keys.some((k) => taken.has(k)) && !told(keys) && !leftOut.includes(name)) problems.push(`${name} (${NODES[sys.all.get(keys[0]).type]}) is in the templates, not in the diagram and not in its "left out" comment`);
   for (const name of leftOut) if (!name.split('->').every((x) => any.has(x.trim()))) notes.push(`"left out" names ${name}, which is not in the templates`);
 
   const drawn = edges.filter((e) => tied.has(e.from) && tied.has(e.to) && e.from !== e.to);
@@ -43,8 +71,10 @@ export function againstTemplates(file, inputs) {
   const holds = ({ area: o }, n) => { const i = n.area ?? { x0: n.x, y0: n.y, x1: n.x + n.s, y1: n.y + n.s }; return o && i !== o && i.x0 >= o.x0 && i.x1 <= o.x1 && i.y0 >= o.y0 && i.y1 <= o.y1; };
   const nested = [...tied].flatMap(([o, a]) => [...tied].filter(([n]) => n !== o && holds(o, n)).map(([, b]) => [a, b]));
   const has = (a, b) => nested.some(([o, i]) => (o.has(a) && i.has(b)) || (o.has(b) && i.has(a))) || drawn.some((e) => tied.get(e.from).has(a) && tied.get(e.to).has(b));
+  const steps = /\bsteps\b/.test(doc.root.class); // its lines join steps, not services
   let expected = 0, found = 0;
-  for (const [e, why] of sys.edges) {
+  if (steps) notes.push('the lines join numbered steps, so connections are not compared');
+  for (const [e, why] of steps ? [] : sys.edges) {
     const [a, b] = e.split('\0\0');
     if (!taken.has(a) || !taken.has(b) || [...tied.values()].some((s) => s.has(a) && s.has(b))) continue;
     const name = `${sys.label(a)} -> ${sys.label(b)}`;
@@ -55,12 +85,12 @@ export function againstTemplates(file, inputs) {
     if (backward) notes.push(`${name} (${[...why].join(', ')}) is drawn the other way`);
     else if (!forward) (firm ? problems : notes).push(`${name} (${[...why].join(', ')}) is declared and not drawn`);
   }
-  for (const e of drawn) {
+  for (const e of steps ? [] : drawn) {
     const [a, b] = [tied.get(e.from), tied.get(e.to)];
     if (![...a].some((x) => [...b].some((y) => sys.joined(x, y)))) notes.push(`"${e.from.shown}" to "${e.to.shown}" is drawn and not declared; the code should show it`);
   }
   const wanted = [...byLabel].filter(([name]) => !leftOut.includes(name));
-  return { problems: [...new Set(problems)], notes: [...new Set(notes)], nodes: { expected: wanted.length, found: wanted.filter(([, keys]) => keys.some((k) => taken.has(k))).length }, edges: { expected, found } };
+  return { problems: [...new Set(problems)], notes: [...new Set(notes)], nodes: { expected: wanted.length, found: wanted.filter(([, keys]) => keys.some((k) => taken.has(k)) || told(keys)).length }, edges: { expected, found } };
 }
 
 /** What changed between two versions of a source. A node is the same one while it keeps its `from`, or else its icon and label. */
