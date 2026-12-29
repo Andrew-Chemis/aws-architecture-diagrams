@@ -266,8 +266,8 @@ test('a list whose title names the service does not repeat it on each row', () =
 
 test('a map too wide to read on a page says so', () => {
   const row = (n) => Array.from({ length: n }, (_, i) => `t${i} lambda "UpdateSearchClusterFunction" "GET /recommendations/{bookId}" @${i + 1},1`).join('\n');
-  assert.match(draw(row(9)).stdout, /wide: on a page the words get too small/);
-  assert.doesNotMatch(draw(row(4)).stdout, /too small/);
+  assert.match(draw(row(9)).stdout, /px wide: on a page its small words are \d px high. Use at most 4 columns/);
+  assert.doesNotMatch(draw(row(3)).stdout, /px wide/);
 });
 
 test('a line down to the first tile of a box is straight, past the name of the box', () => {
@@ -309,4 +309,12 @@ test('the part of a service that already names the service is not said twice', (
   assert.equal(full('Res_AWS-Identity-Access-Management_Role_48'), 'IAM role');
   assert.equal(full('Arch_Amazon-Simple-Storage-Service-Glacier_48'), 'Amazon S3 Glacier');
   assert.equal(full('Res_Elastic-Load-Balancing_Classic-Load-Balancer_48'), 'Classic Load Balancer');
+});
+
+test('steps too wide to read on a page say so too, and a long event name breaks at its dots', () => {
+  const steps = (n, event) => Array.from({ length: n }, (_, i) => `step "Do part ${i}" "Someone starts it." {\n  part "service"\n  lambda "Fn${i}"\n}`).join(`\nthen eventbridge "${event}"\n`);
+  const five = draw(steps(5, 'OrderProcessorIsWaitingForCompletion'));
+  assert.match(five.stdout, /px wide: .*Use fewer steps/);
+  assert.match(draw(steps(2, 'OrderProcessor.WaitingCompletion')).src, />WaitingCompletion</);
+  assert.doesNotMatch(draw(steps(2, 'Paid')).stdout, /px wide/);
 });

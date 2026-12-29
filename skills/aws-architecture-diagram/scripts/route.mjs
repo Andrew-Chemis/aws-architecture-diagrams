@@ -148,7 +148,7 @@ export function placeLabels(labels, { busy, lines, borders }) {
   const out = [];
   for (const [l, i] of order) {
     let best = null;
-    const total = reach(l.pts);
+    const total = reach(l.pts), before = l.pts.map((_, k) => reach(l.pts.slice(0, k + 1)));
     l.pts.slice(1).forEach((q, k) => {
       const p = l.pts[k], level = p[1] === q[1], [lo, hi] = (level ? [p[0], q[0]] : [p[1], q[1]]).toSorted((a, b) => a - b), size = level ? l.w : l.h;
       const room = hi - lo - size, mid = (lo + hi) / 2 - size / 2;
@@ -158,7 +158,9 @@ export function placeLabels(labels, { busy, lines, borders }) {
           const b = { x0, y0, x1: x0 + l.w, y1: y0 + l.h };
           const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + pieces.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
           // Right beside another line, or against a box, it reads as belonging to that.
-          const cost = hits * 100 + (others.get(l).filter((t) => meets(b, t, 10)).length + busy.filter((t) => meets(b, t, 8)).length) * 25 + side * 12 + off / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
+          // On a long line it stands near one end, not halfway between two things a page apart.
+          const along = before[k] + Math.abs(level ? at + l.w / 2 - p[0] : at + l.h / 2 - p[1]), away = Math.max(0, Math.min(along, total - along) - 160);
+          const cost = away / 8 + (level ? 0 : 6) + hits * 100 + (others.get(l).filter((t) => meets(b, t, 10)).length + busy.filter((t) => meets(b, t, 8)).length) * 25 + edgesOf.filter((t) => meets(b, t, 5)).length * 10 + side * 12 + Math.min(off, 48) / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
           if (!best || cost < best.cost) best = { cost, hits, box: b, anchor: level ? 'middle' : side ? 'end' : 'start' };
         }
     });

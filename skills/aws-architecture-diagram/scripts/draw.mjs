@@ -154,7 +154,7 @@ function trim(doc, leaves) {
 
 /** How wide the label of a line is, with the number of its step in front. */
 const text = (e) => (e.no ? BADGE : 0) + Math.max(0, ...e.lines.map((l) => wide(l, SUB)));
-const WIDEST = 2400, BADGE = 20, NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
+const BADGE = 20, NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
 const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false; };
 
 /** Pixel places for everything: columns and rows as wide as what is in them, with room for the borders and labels between them. */
@@ -608,6 +608,8 @@ function icons(items, index, aliases) {
   return { names, errors };
 }
 
+const WIDEST = 1700, PAGE = 900; // px: beyond this the small words are under 6 px on a page of text
+
 async function main(args) {
   const input = args.find((a) => !a.startsWith('--')), die = (m) => { console.error(m); process.exit(1); };
   if (!input) die('usage: draw.mjs <diagram.txt> [--drawio] [--dark] [--traffic]');
@@ -630,7 +632,11 @@ async function main(args) {
   };
   // `# left out: AuditLog` in the layout file, and a note that says what is not drawn, are for compare.mjs too, so the source keeps them.
   const omitted = () => [...[...written.matchAll(/^\s*#\s*(left out:.*)$/gim)].map((m) => m[1]), ...doc.notes.filter((n) => /^(not (drawn|shown)|left out)\b/i.test(n)).map((n) => `not drawn: ${n}`)];
-  const save = (svg) => fs.writeFileSync(`${base}.src.svg`, svg.replace('</defs>', () => ['</defs>', ...omitted().map((m) => `  <!-- ${m.replace(/--+/g, '-').trim()} -->`)].join('\n')));
+  const save = (svg) => {
+    const width = +svg.match(/viewBox="0 0 (\d+)/)[1];
+    if (width > WIDEST) console.log(`${width} px wide: on a page its small words are ${Math.floor((11 * PAGE) / width)} px high. ${kind === journey ? 'Use fewer steps' : kind === vpc ? 'Use shorter names' : 'Use at most 4 columns and more rows, or a list for functions of one kind'}`);
+    fs.writeFileSync(`${base}.src.svg`, svg.replace('</defs>', () => ['</defs>', ...omitted().map((m) => `  <!-- ${m.replace(/--+/g, '-').trim()} -->`)].join('\n')));
+  };
   // The colour of a service's own tile, for the border of its card.
   const mainColor = (name) => fs.readFileSync(index[name], 'utf8').match(/fill="(#[\dA-Fa-f]{6})"/)?.[1].toUpperCase().replace('#FFFFFF', INK) ?? INK;
   if (args.includes('--traffic') && kind === journey) die(`${input}: the steps already show which way requests go; --traffic is for a map or a VPC`);
@@ -643,7 +649,6 @@ async function main(args) {
     const end = [e.from, e.to].map((id) => doc.items.get(id)).find((i) => i.type === 'node' && /\b(writer|reader|replica|primary)\b/i.test(i.lines.join(' ')) && [...doc.items.values()].some((g) => g.over && g.cells.r1 === i.cells.r1 && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2));
     if (end) console.log(`line ${e.line}: does the source say this one uses "${end.lines[0]}"? If not, end the line at the outline round the cluster.`);
   }
-  if (laid.right > WIDEST) console.log(`${laid.right} wide: on a page the words get too small. Use fewer columns: a list for functions of one kind, or a second row`);
   const alone = idle(doc);
   if (alone.length && doc.edges.length) console.log(`no line reaches ${alone.map((i) => i.id).join(', ')}: draw what uses it, or name it in a note and take it out`);
   if (laid.tight.length) console.log(`tight: ${laid.tight.map((e) => `the label of ${e.from} to ${e.to}`).join(', ')}`);

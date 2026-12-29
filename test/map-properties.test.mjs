@@ -79,3 +79,13 @@ test('a label stands clear of a box beside its line where it can', () => {
   const [spot] = placeLabels([{ w: 40, h: 12, pts: [[100, 0], [100, 200]] }], { busy: [{ x0: 108, y0: 80, x1: 300, y1: 120 }], lines: [[[100, 0], [100, 200]]], borders: [] });
   assert.ok(spot.box.x1 < 100 || spot.box.y1 <= 72 || spot.box.y0 >= 128, JSON.stringify(spot.box));
 });
+
+test('the label of a long line stands near one of its ends', () => {
+  const pts = [[100, 0], [100, 1200]], [spot] = placeLabels([{ w: 40, h: 12, pts }], { busy: [], lines: [pts], borders: [] });
+  assert.ok(Math.min(spot.box.y0, 1200 - spot.box.y1) <= 200, JSON.stringify(spot.box));
+});
+
+test('a label keeps off the borders its line crosses where it can', () => {
+  const pts = [[100, 0], [100, 120]], border = { x0: 0, y0: 60, x1: 300, y1: 300 }, [spot] = placeLabels([{ w: 40, h: 12, pts }], { busy: [], lines: [pts], borders: [border] });
+  assert.ok(spot.box.y1 <= 55 || spot.box.y0 >= 65, JSON.stringify(spot.box));
+});

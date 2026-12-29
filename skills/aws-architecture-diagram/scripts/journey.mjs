@@ -63,7 +63,7 @@ export function read(text) {
 export const pictured = (doc) => doc.steps.flatMap((s) => [...s.parts, ...(s.aside?.parts ?? [])].flatMap((p) => p.rows).concat(s.then?.icon ? s.then : []));
 
 /** A line's label, in lines of at most 24 characters. */
-const short = (s) => s.split(' ').reduce((all, w) => { const next = `${all.at(-1)} ${w}`.trim(); return next.length <= 24 ? [...all.slice(0, -1), next] : [...all, w]; }, ['']).filter(Boolean);
+const short = (s) => s.split(' ').flatMap((w) => (w.length > 20 ? w.split(/(?<=[.:/])(?=\w)/) : [w])).reduce((all, w) => { const next = `${all.at(-1)} ${w}`.trim(); return next.length <= 24 ? [...all.slice(0, -1), next] : [...all, w]; }, ['']).filter(Boolean);
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const rowW = (r) => 32 + 8 + Math.max(...r.lines.map((l, k) => wide(l, k ? SUB : NAME, !k)));
