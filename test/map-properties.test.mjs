@@ -108,6 +108,24 @@ test('a crowded map is drawn too, with every label on the page and off the lines
   }
 });
 
+test('a crowded map stays compact: only the gaps round a label without room grow', () => {
+  // The database is reached by six lines through one gap; the row of services far from it keeps its usual gaps.
+  const far = [1, 2, 3, 4].map((c) => `f${c} lambda "F${c}" @${c},6`), near = [1, 2, 3, 4].map((c) => `n${c} lambda "N${c}" @${c},1`), stores = [1, 2, 3, 4].map((c) => `d${c} dynamodb "D${c}" @${c},2`);
+  const lines = [1, 2, 3, 4].flatMap((a) => [1, 2, 3, 4].map((b) => `n${a} -> d${b} "read" "and write"`));
+  const rows = (list) => { const { doc, errors } = read([...near, ...stores, ...far, ...list].join('\n')); assert.deepEqual(errors, []); const laid = lay(doc), y = (id) => doc.items.get(id).rect.y0; return { room: laid.room, grew: y('d1') - y('n1') }; };
+  const packed = rows(lines), calm = rows(['n1 -> d1 "read"']);
+  assert.ok(packed.grew > calm.grew, `${packed.grew} ${calm.grew}`);
+  assert.ok(![...packed.room.keys()].includes('r2'), [...packed.room].join(' '));
+});
+
+test('things in one row change places where that takes most crossings away, and stay in their row and box', () => {
+  const ids = [1, 2, 3, 4], text = `aws cloud "AWS Cloud" {\n${ids.map((c) => `a${c} lambda "A${c}" @${c},1`).join('\n')}\nv vpc "VPC" {\n${ids.map((c) => `b${c} dynamodb "B${c}" @${c},2`).join('\n')}\n}\n}\n${ids.map((c) => `a${c} -> b${5 - c}`).join('\n')}`;
+  const { doc } = read(text), laid = lay(doc), x = (id) => doc.items.get(id).rect.x0;
+  for (const c of ids) assert.equal(x(`a${c}`), x(`b${5 - c}`), `a${c}`);
+  for (const c of ids) { assert.equal(doc.items.get(`a${c}`).cells.r1, 1); assert.equal(doc.items.get(`b${c}`).parent.id, 'v'); assert.equal(doc.items.get(`b${c}`).cells.r1, 2); }
+  assert.ok(laid.drawn.every((e) => e.pts.length === 2));
+});
+
 test('where lines are packed a label stands on its own line, with the line cut behind it', () => {
   const lines = [-32, -16, 0, 16, 32].map((d) => [[100, 100 + d], [500, 100 + d]]), [spot] = placeLabels([{ w: 40, h: 12, pts: lines[2] }], { busy: [], lines, borders: [] });
   assert.ok(spot.mask, JSON.stringify(spot));

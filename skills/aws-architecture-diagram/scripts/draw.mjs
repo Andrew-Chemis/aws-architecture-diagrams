@@ -160,7 +160,7 @@ const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box)
 const covers = (g, i) => isIn(i, g) || (g.over && i !== g && i.cells && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2 && g.cells.r1 <= i.cells.r1 && g.cells.r2 >= i.cells.r2);
 
 /** Pixel places for everything: columns and rows as wide as what is in them, with room for the borders and labels between them. */
-function place(doc, extra, gutter, widen = new Map()) {
+function place(doc, extra, widen = new Map()) {
   const items = [...doc.items.values()].filter((i) => i.type !== 'row'), boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
   for (const i of leaves) {
     i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : i.type === 'card' && !i.tile ? NAME + 2 : NAME, !k)));
@@ -197,7 +197,7 @@ function place(doc, extra, gutter, widen = new Map()) {
   // How far a box reaches beyond its cells on one side: its own padding, outside that of every box in it that shares the side.
   const lies = (o) => o.type === 'card' || o.over;
   const apart = (a, b) => a.c1 > b.c2 || b.c1 > a.c2 || a.r1 > b.r2 || b.r1 > a.r2;
-  const memo = new Map(), lanes = 2 * Math.min(extra, 32); // room inside the outermost box for lines that go round what is in it
+  const memo = new Map(), lanes = up(extra.get('side') ?? 0); // room inside the outermost box for lines that go round what is in it
   const reach = (b, side) => {
     const key = `${b.id} ${side}`;
     if (!memo.has(key) && side === 'r1' && b.gated) memo.set(key, -8);
@@ -261,7 +261,7 @@ function place(doc, extra, gutter, widen = new Map()) {
         ...leaves.filter((l) => l.beside && l.cells.c1 <= a && l.cells.c2 >= b).flatMap((l) => [64, ...doc.edges.filter((e) => e.from === l.id && e.lines.length).map((e) => 2 * (text(e) + 16))]),
         ...doc.edges.filter((e) => [e.from, e.to].every((id) => { const o = doc.items.get(id); return o.aisle && o.cells.c1 <= a && o.cells.c2 >= b; })).map((e) => 2 * (text(e) + 12)));
       const lists = [a, b].every((c) => leaves.some((l) => l.rows && l.cells.c1 === c && l.cells.c2 === c));
-      return Math.max(Math.min(aisle, ZONE_GAP), lists ? 24 : borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
+      return Math.max(Math.min(aisle, ZONE_GAP), lists ? 24 : borders ? 32 : 40, label ? label + 36 - slack : 0) + (extra.get(`c${a}`) ?? 0);
     });
     let grew = false;
     for (const b of boxes) { // a title must fit in its box
@@ -288,7 +288,7 @@ function place(doc, extra, gutter, widen = new Map()) {
   rows = track('r1', 'r2', (r) => {
     const here = leaves.filter((l) => l.cells.r1 === r && l.cells.r2 === r);
     return [up(Math.max(24, ...here.map((l) => l.above))), up(Math.max(24, deepen.get(r) ?? 0, ...here.map((l) => l.below)))];
-  }, (a, b, borders) => Math.max(borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + extra);
+  }, (a, b, borders) => Math.max(borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + (extra.get(`r${a}`) ?? 0));
     const short = leaves.filter((l) => l.rows && l.cells.r1 < l.cells.r2).map((l) => [l, l.above + l.below - rows.get(l.cells.r2).hi + rows.get(l.cells.r1).lo]).filter(([, d]) => d > 0);
     if (!short.length) break;
     for (const [l, d] of short) { const t = rows.get(l.cells.r2); deepen.set(l.cells.r2, Math.max(deepen.get(l.cells.r2) ?? 0, t.hi - t.axis + d)); }
@@ -328,7 +328,7 @@ function place(doc, extra, gutter, widen = new Map()) {
   for (const l of leaves) if (l.beside) l.nameX = l.cx + 44 + l.textW <= l.next.rect.x0 ? 36 : Math.max(36, l.next.rect.x0 + 8 - l.cx);
   const seen = [...items.filter((i) => i.rect).map((i) => i.rect), ...leaves.map((l) => ({ x0: l.cx - l.w / 2, x1: l.cx + l.w / 2, y0: l.cy - l.above, y1: l.cy + l.below }))];
   const top = 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
-  const dx = 40 + gutter - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
+  const dx = 40 + (extra.get('gutter') ?? 0) - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
   for (const i of items) {
     if (i.cx !== undefined) { i.cx += dx; i.cy += dy; if (i.axis !== undefined) i.axis += dy; }
     if (i.axisX !== undefined) i.axisX += dx;
@@ -345,8 +345,9 @@ function place(doc, extra, gutter, widen = new Map()) {
     const c = b.cells.c2, t = cols.get(c), over = b.cards.filter((o) => meets(o, b.rect)), need = Math.max(...over.map((o) => o.x1)) + 8 - b.title.x0;
     if (over.every((o) => o.x1 < b.rect.x1 - 2 * PAD) && need > 0) { widen.set(c, Math.max(widen.get(c) ?? 0, t.hi - t.lo + need)); grew = true; }
   }
-  if (grew && !widen.again) { widen.again = true; return place(doc, extra, gutter, widen); }
-  return { items, boxes, leaves, right: Math.max(...seen.map((s) => s.x1)) + dx, bottom: Math.max(...seen.map((s) => s.y1)) + dy };
+  if (grew && !widen.again) { widen.again = true; return place(doc, extra, widen); }
+  const shift = (tracks, by) => new Map([...tracks].map(([t, { lo, hi }]) => [t, { lo: lo + by, hi: hi + by }]));
+  return { items, boxes, leaves, cols: shift(cols, dx), rows: shift(rows, dy), right: Math.max(...seen.map((s) => s.x1)) + dx, bottom: Math.max(...seen.map((s) => s.y1)) + dy };
 }
 
 /** The size of a list: its name, and a row for each service, wide enough for the labels of the lines under and over it. */
@@ -420,24 +421,104 @@ function ports(i, leaving, edge) {
   return out;
 }
 
+const TRIES = 12;
+/** Places and draws the lines. A map with many crossings is also tried with things of one row in another order, and that is kept when it is clearly easier to follow. */
 export function lay(doc) {
-  // Placing moves the items themselves, so a try that was the best but not the last is made again. The second figure is room left of everything, for lines that go round.
-  let best, last;
-  for (const [extra, gutter] of [[0, 0], [16, 0], [32, 0], [48, 0], [32, 96], [64, 128], [96, 0]]) {
-    last = attempt(doc, extra, gutter);
-    if (!best || last.score < best.score) best = last;
-    if (!last.score) break;
-  }
-  return best === last ? best : attempt(doc, best.extra, best.gutter);
+  const first = settle(doc), was = crossings(first);
+  if (was < 2) return first;
+  const cells = new Map([...doc.items.values()].map((i) => [i, i.cells]));
+  if (!reorder(doc)) return first;
+  const second = settle(doc);
+  if (!second.lost.length && second.tight.length <= first.tight.length && crossings(second) <= was * 0.7 && length(second) < length(first) * 1.05) return second;
+  for (const [i, c] of cells) i.cells = c;
+  return settle(doc);
 }
 
-function attempt(doc, extra, gutter) {
+const length = ({ drawn }) => drawn.reduce((n, { pts }) => n + pts.slice(1).reduce((m, q, k) => m + Math.abs(q[0] - pts[k][0]) + Math.abs(q[1] - pts[k][1]), 0), 0);
+function crossings({ drawn }) {
+  const all = drawn.map((e) => strips([e.pts])); let n = 0;
+  all.forEach((a, i) => all.slice(i + 1).forEach((b) => { for (const p of a) for (const q of b) if ((p.x0 === p.x1) !== (q.x0 === q.x1) && meets(p, q)) n++; }));
+  return n;
+}
+
+/** Puts things in another column of their own row and box where lines, taken as straight, would cross less and be shorter. True when anything moved. */
+function reorder(doc) {
+  const all = [...doc.items.values()].filter((i) => i.cells && i.type !== 'row');
+  if (all.some((i) => i.kind === 'az' || i.over)) return false;
+  const free = all.filter((i) => !i.box && i.cells.c1 === i.cells.c2), at = (i) => [(i.cells.c1 + i.cells.c2) / 2, (i.cells.r1 + i.cells.r2) / 2];
+  const lines = doc.edges.map((e) => [doc.items.get(e.from), doc.items.get(e.to)]).filter(([a, b]) => a !== b);
+  const turn = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  const cost = () => {
+    const ends = lines.map((l) => l.map(at)); let n = 0;
+    ends.forEach(([a, b], i) => {
+      n += Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) * 0.5;
+      for (const [c, d] of ends.slice(i + 1)) if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) n += 2;
+      // A line straight along a row or column goes round what stands in between.
+      for (const o of free) { const [x, y] = at(o); if (lines[i].includes(o)) continue; if ((a[0] === b[0] && x === a[0] && (y - a[1]) * (y - b[1]) < 0) || (a[1] === b[1] && y === a[1] && (x - a[0]) * (x - b[0]) < 0)) n += 1.5; }
+    });
+    return n;
+  };
+  const taken = (c, r1, r2, i) => all.some((o) => o !== i && !isIn(i, o) && o.cells.c1 <= c && o.cells.c2 >= c && o.cells.r1 <= r2 && o.cells.r2 >= r1);
+  let now = cost(), moved = false;
+  for (let k = 0; k < 20; k++) {
+    let best = null;
+    for (const i of free) {
+      const { r1, r2 } = i.cells, span = i.parent?.cells ?? { c1: Math.min(...all.map((o) => o.cells.c1)), c2: Math.max(...all.map((o) => o.cells.c2)) };
+      const tries = free.filter((o) => o !== i && o.parent === i.parent && o.cells.r1 === r1 && o.cells.r2 === r2).map((o) => [o, o.cells]);
+      for (let c = span.c1; c <= span.c2; c++) if (!taken(c, r1, r2, i)) tries.push([null, { c1: c, c2: c, r1, r2 }]);
+      for (const [o, cells] of tries) {
+        const own = i.cells;
+        i.cells = cells; if (o) o.cells = own;
+        const n = cost();
+        i.cells = own; if (o) o.cells = cells;
+        if (n < (best?.n ?? now - 0.5)) best = { n, i, o, cells };
+      }
+    }
+    if (!best) break;
+    const own = best.i.cells;
+    best.i.cells = best.cells; if (best.o) best.o.cells = own;
+    now = best.n; moved = true;
+  }
+  return moved;
+}
+
+/** One placing, tried again with more space. Where a label finds no clean spot, only the space round that label grows, so one crowded corner does not spread the whole map. */
+function settle(doc) {
+  // Placing moves the items themselves, so a try that was the best but not the last is made again.
+  let best, last, room = new Map();
+  for (let k = 0; k < TRIES; k++) {
+    last = attempt(doc, room);
+    if (!best || last.score < best.score) best = last;
+    if (!last.score || (k > 2 && !last.lost.length && !last.tight.length)) break; // a short step in a line is worth a few tries only
+    room = roomier(room, last);
+  }
+  return best === last ? best : attempt(doc, best.room);
+}
+
+/** The same extra space, and more where the labels of this try did not fit or a line had a short step: in the gap between columns and the gap between rows nearest to each. */
+function roomier(room, { lost, tight, jogs, cols, rows, boxes }) {
+  const more = new Map(room), add = (key, px) => more.set(key, (more.get(key) ?? 0) + px);
+  const gap = (tracks, at) => { const all = [...tracks]; return all.slice(1).map(([, t], i) => ({ after: all[i][0], off: Math.max(all[i][1].hi - at, at - t.lo, 0) })).sort((a, b) => a.off - b.off)[0]?.after; };
+  const spots = new Set(), outer = boxes.filter((b) => !b.parent && b.type === 'group');
+  for (const e of tight) {
+    const b = e.spot.box, side = outer.some((o) => (b.x0 < o.rect.x0 && b.x1 > o.rect.x0 - 24) || (b.x1 > o.rect.x1 && b.x0 < o.rect.x1 + 24));
+    if (side) spots.add('side');
+    else { spots.add(`c${gap(cols, (b.x0 + b.x1) / 2)}`); spots.add(`r${gap(rows, (b.y0 + b.y1) / 2)}`); }
+    if (b.x0 < 8) spots.add('gutter');
+  }
+  for (const [x, y] of jogs) { spots.add(`c${gap(cols, x)}`); spots.add(`r${gap(rows, y)}`); }
+  for (const e of lost) { spots.add(`c${e.a.cells.c1}`); spots.add(`r${e.a.cells.r1}`); }
+  for (const key of spots) add(key, key === 'gutter' ? 96 : key[0] === 'r' ? 16 : 24);
+  return more;
+}
+
+function attempt(doc, room) {
   for (const e of doc.edges) { // which end is over the other
     const [a, b] = [doc.items.get(e.from), doc.items.get(e.to)];
     e.down = a.cells.r2 < b.cells.r1 ? a.id : b.cells.r2 < a.cells.r1 ? b.id : null;
     e.up = e.down && (e.down === a.id ? b.id : a.id);
   }
-  const p = place(doc, extra, gutter), { boxes, leaves } = p;
+  const p = place(doc, room), { boxes, leaves } = p;
   const edges = doc.edges.map((e) => ({ ...e, a: doc.items.get(e.from), b: doc.items.get(e.to) }));
   for (const e of edges) e.ports = [ports(e.a, true, e), ports(e.b, false, e)];
   const things = leaves.flatMap((l) => (l.type === 'card' ? [grow(l.rect, 7)] : [grow(iconBox(l), 7), grow(textBox(l), 5)]));
@@ -472,12 +553,12 @@ function attempt(doc, extra, gutter) {
     e.spot = { ...e.spot, box: { x0, y0, x1: x0 + e.w, y1: y0 + e.h }, anchor: 'start' };
   }
   const tight = labelled.filter((e) => e.spot.hits);
-  const jogs = drawn.filter(({ pts }) => pts.slice(2, -1).some((q, k) => Math.abs(q[0] - pts[k + 1][0]) + Math.abs(q[1] - pts[k + 1][1]) < 24)).length;
-  const score = lost.length * 100 + tight.length + jogs;
+  const jogs = drawn.flatMap(({ pts }) => pts.slice(2, -1).filter((q, k) => Math.abs(q[0] - pts[k + 1][0]) + Math.abs(q[1] - pts[k + 1][1]) < 24).slice(0, 1));
+  const score = lost.length * 100 + tight.length + jogs.length / 8;
   // The page reaches round the lines and labels too, not only round the boxes.
   const reached = [...strips(drawn.map((e) => e.pts)), ...labelled.map((e) => e.spot.box)];
   const right = Math.max(p.right, ...reached.map((b) => b.x1)), bottom = Math.max(p.bottom, ...reached.map((b) => b.y1));
-  return { ...p, right, bottom, extra, gutter, drawn, lost, tight, score };
+  return { ...p, right, bottom, room, drawn, lost, tight, jogs, score };
 }
 /** Two lines that leave one thing side by side and turn opposite ways start as one line that forks. */
 function fork(edges, paths) {

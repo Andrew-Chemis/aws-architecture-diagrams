@@ -94,12 +94,14 @@ function isLegendSample({ pts, segs }, loose) {
   return loose.length === 2 && segs.length === 1 && Math.abs(ax - bx) + Math.abs(ay - by) <= 48;
 }
 
+const hull = (all) => ({ x0: Math.min(...all.map((b) => b.x0)), y0: Math.min(...all.map((b) => b.y0)), x1: Math.max(...all.map((b) => b.x1)), y1: Math.max(...all.map((b) => b.y1)) });
 // A mask hides the line behind its own label and nothing else.
 function maskCuts({ icons, groups, labels, edges, masks }, { problems }) {
   for (const { box: m } of masks) {
     const at = `the mask at ${m.x0},${m.y0}`, own = labels.filter((l) => meets(l.box, m));
     for (const e of edges)
-      if (crosses(e, m) && !own.some((l) => crosses(e, l.box))) problems.push(`${at} cuts ${e.what}; make it smaller or move its label`);
+      if (crosses(e, m) && !(own.length && crosses(e, hull(own.map((l) => l.box))))) // the line may run between two lines of words
+        problems.push(`${at} cuts ${e.what}; make it smaller or move its label`);
     for (const g of groups)
       if (meets(m, g.box) && !inside(m, g.box, 1) && !covered(m, g, groups) && !icons.some((i) => meets(i.box, m) && straddles(i, g)))
         problems.push(`${at} cuts the border of ${g.what}; make it smaller or move its label`);
