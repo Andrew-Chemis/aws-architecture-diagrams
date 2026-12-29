@@ -72,6 +72,8 @@ export function read(text) {
   };
   for (const item of doc.items.values()) if (!item.parent) span(item);
   const leaves = [...doc.items.values()].filter((i) => !i.box && i.cells);
+  // A group that lies over things in other boxes, such as a security group across two zones: an outline round them.
+  for (const g of doc.items.values()) if (g.type === 'group' && !g.kids.length && g.cells && leaves.some((l) => l.cells.c1 >= g.cells.c1 && l.cells.c2 <= g.cells.c2 && l.cells.r1 >= g.cells.r1 && l.cells.r2 <= g.cells.r2 && l.parent !== g.parent)) g.over = true;
   leaves.forEach((a, i) => leaves.slice(i + 1).forEach((b) => {
     if (a.cells.c1 <= b.cells.c2 && b.cells.c1 <= a.cells.c2 && a.cells.r1 <= b.cells.r2 && b.cells.r1 <= a.cells.r2) errors.push(`"${a.id}" and "${b.id}" share a place`);
   }));
@@ -100,15 +102,16 @@ function place(doc, extra, widen = new Map()) {
     for (const l of b.lines.slice(1)) b.titleW = Math.max(b.titleW, wide(l, SUB));
   }
   // How far a box reaches beyond its cells on one side: its own padding, outside that of every box in it that shares the side.
+  const lies = (o) => o.type === 'card' || o.over;
   const apart = (a, b) => a.c1 > b.c2 || b.c1 > a.c2 || a.r1 > b.r2 || b.r1 > a.r2;
   const memo = new Map();
   const reach = (b, side) => {
     const key = `${b.id} ${side}`;
     if (!memo.has(key)) {
-      const inner = boxes.filter((o) => o !== b && o.cells[side] === b.cells[side] && !isIn(b, o) && (isIn(o, b) || (o.type === 'card' && b.type !== 'card' && !apart(o.cells, b.cells))));
+      const inner = boxes.filter((o) => o !== b && o.cells[side] === b.cells[side] && !isIn(b, o) && (isIn(o, b) || (lies(o) && !lies(b) && !apart(o.cells, b.cells))));
       memo.set(key, (side === 'r1' ? b.head : side === 'r2' && b.foot ? 32 : PAD) + Math.max(0, ...inner.map((o) => reach(o, side))));
       // Groups side by side in one parent start and end level.
-      if (side[0] === 'r' && b.type !== 'card') for (const o of boxes) if (o !== b && o.parent === b.parent && o.type !== 'card' && o.cells[side] === b.cells[side]) memo.set(key, Math.max(memo.get(key), reach(o, side)));
+      if (side[0] === 'r' && !lies(b)) for (const o of boxes) if (o !== b && o.parent === b.parent && !lies(o) && o.cells[side] === b.cells[side]) memo.set(key, Math.max(memo.get(key), reach(o, side)));
     }
     return memo.get(key);
   };
@@ -138,10 +141,14 @@ function place(doc, extra, widen = new Map()) {
     }, (a, b, borders) => {
       const label = Math.max(0, ...doc.edges.filter((e) => across(e, a, b)).map(text));
       const slack = borders ? 0 : [a, b].map((c) => { const w = Math.max(48, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w)); return leaves.some((l) => l.type === 'card' && l.cells.c1 === c) ? 0 : (w - 48) / 2; }).reduce((x, y) => x + y);
-      return Math.max(borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
+      // Lines between outlines run down the space between two zones, with their labels.
+      const aisle = borders && boxes.some((o) => o.over && o.cells.c1 <= a && o.cells.c2 >= b && doc.edges.some((e) => [e.from, e.to].includes(o.id)));
+      return Math.max(aisle ? 128 : borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
     });
     let grew = false;
     for (const b of boxes) { // a title must fit in its box
+      const first = cols.get(b.cells.c1), short = b.over ? b.titleW - (first.hi - first.lo) : 0; // an outline's title stays in its first column
+      if (short > 0) { widen.set(b.cells.c1, first.hi - first.lo + short); grew = true; }
       const have = cols.get(b.cells.c2).hi - cols.get(b.cells.c1).lo + reach(b, 'c1') + reach(b, 'c2'), need = b.titleW + 64;
       if (need > have) { const c = b.cells.c2, t = cols.get(c); widen.set(c, t.hi - t.lo + need - have); grew = true; }
     }
@@ -152,9 +159,11 @@ function place(doc, extra, widen = new Map()) {
     return [up(Math.max(24, ...here.map((l) => l.above))), up(Math.max(24, ...here.map((l) => l.below)))];
   }, (a, b, borders) => Math.max(borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + extra);
 
+  // The middle of an even number of columns is between the two in the middle, however wide each is.
+  const middle = ({ c1, c2 }) => { const own = [...cols.keys()].filter((c) => c >= c1 && c <= c2), h = own.length / 2; return up(h % 1 ? cols.get(own[h - 0.5]).axis : (cols.get(own[h - 1]).hi + cols.get(own[h]).lo) / 2); };
   for (const l of leaves) {
     const { c1, c2, r1, r2 } = l.cells, [x0, x1] = [cols.get(c1).lo, cols.get(c2).hi];
-    l.cx = c1 === c2 ? cols.get(c1).axis : l.type === 'card' ? (x0 + x1) / 2 : up((x0 + x1) / 2);
+    l.cx = c1 === c2 ? cols.get(c1).axis : l.type === 'card' ? (x0 + x1) / 2 : middle(l.cells);
     l.cy = r1 === r2 ? rows.get(r1).axis : up((rows.get(r1).axis + rows.get(r2).axis) / 2);
     if (l.type === 'card') {
       const w = c1 === c2 ? Math.max(...leaves.filter((o) => o.type === 'card' && o.cells.c1 === c1 && o.cells.c2 === c1).map((o) => o.w)) : x1 - x0;
@@ -171,14 +180,16 @@ function place(doc, extra, widen = new Map()) {
   for (const b of boxes.filter((o) => o.type === 'card' && o.kids.length && o.kids.every((i) => i.rect && !i.box))) {
     if (!boxes.some((o) => o !== b && o.type === 'card' && o.cells.r2 === b.cells.r2)) b.rect.y1 = Math.min(b.rect.y1, Math.max(...b.kids.map((i) => i.rect.y1)) + PAD);
   }
+  for (const b of boxes) if (b.over) b.axisX = middle(b.cells);
   const seen = [...items.filter((i) => i.rect).map((i) => i.rect), ...leaves.map((l) => ({ x0: l.cx - l.w / 2, x1: l.cx + l.w / 2, y0: l.cy - l.above, y1: l.cy + l.below }))];
   const top = 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
   const dx = 40 - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
   for (const i of items) {
     if (i.cx !== undefined) { i.cx += dx; i.cy += dy; if (i.axis !== undefined) i.axis += dy; }
+    if (i.axisX !== undefined) i.axisX += dx;
     if (i.rect) i.rect = { x0: i.rect.x0 + dx, x1: i.rect.x1 + dx, y0: i.rect.y0 + dy, y1: i.rect.y1 + dy };
   }
-  for (const b of boxes) { b.title = null; b.cards = b.type === 'card' ? [] : items.filter((i) => i.type === 'card' && !isIn(i, b) && !isIn(b, i)).map((i) => i.rect); }
+  for (const b of boxes) { b.title = null; b.cards = lies(b) ? [] : items.filter((i) => lies(i) && !isIn(i, b) && !isIn(b, i)).flatMap((i) => (i.over ? frame(i.rect) : [i.rect])); }
   // A title that a card covers everywhere gets room beside the card, where the box has a column of its own there.
   let grew = false;
   for (const b of boxes) {
@@ -192,6 +203,7 @@ function place(doc, extra, widen = new Map()) {
   return { items, boxes, leaves, right: Math.max(...seen.map((s) => s.x1)) + dx, bottom: Math.max(...seen.map((s) => s.y1)) + dy };
 }
 
+const frame = (b) => [{ ...b, x1: b.x0 }, { ...b, x0: b.x1 }, { ...b, y1: b.y0 }, { ...b, y0: b.y1 }];
 const iconBox = (n) => ({ x0: n.cx - 24, y0: n.cy - 24, x1: n.cx + 24, y1: n.cy + 24 });
 const textBox = (n) => ({ x0: n.cx - n.textW / 2, y0: n.cy + 28, x1: n.cx + n.textW / 2, y1: n.cy + 44 + LINE * (n.lines.length - 1) });
 /** Where a box's title goes: top left, or top right or bottom left where a card or a line is in the way. */
@@ -214,8 +226,8 @@ function ports(i) {
     ]);
   }
   const { x0, y0, x1, y1 } = i.rect, out = [];
-  const [mx, my] = [up((x0 + x1) / 2), i.axis ?? up((y0 + y1) / 2)];
-  const slack = i.box || i.cells.r1 !== i.cells.r2 || i.cells.c1 !== i.cells.c2 ? 240 : 32; // a small card is met in the middle, a long one anywhere
+  const [mx, my] = [i.axisX ?? up((x0 + x1) / 2), i.axis ?? up((y0 + y1) / 2)];
+  const slack = i.over ? 32 : i.box || i.cells.r1 !== i.cells.r2 || i.cells.c1 !== i.cells.c2 ? 240 : 32; // a small card is met in the middle, a long one anywhere
   for (let x = up(x0 + 16); x <= x1 - 16; x += 8) { const cost = Math.abs(x - mx) / slack; out.push({ x, y: y0 - 8, dir: 3, cost }, { x, y: y1 + 8, dir: 1, cost }); }
   for (let y = up(y0 + 16); y <= y1 - 16; y += 8) { const cost = Math.abs(y - my) / slack; out.push({ x: x0 - 8, y, dir: 2, cost }, { x: x1 + 8, y, dir: 0, cost }); }
   return out;
@@ -231,7 +243,7 @@ function lay(doc) {
     const headed = boxes.filter((b) => b.head > PAD), body = (i) => i.rect ?? iconBox(i);
     const holds = (e, b) => isIn(e.a, b) || isIn(e.b, b);
     // Lines pay to run through a group's title, which can move out of their way; where it can't, a second round keeps them off it.
-    let paths, titles, firm = headed.filter((b) => b.type === 'card');
+    let paths, titles, firm = headed.filter((b) => b.type === 'card' || b.over);
     for (let round = 0; round < 2; round++) {
     titles = headed.map((b) => titleBox(b));
     paths = route({
@@ -291,13 +303,14 @@ export function svg(doc, laid, iconOf, mainColor) {
   const legendY = H + 16; if (legend.length) H = legendY + 24 * (rows.length - 1) + 16;
   const notes = doc.notes.flatMap((n) => wrap(n, W - 80)); const notesY = H + 16; if (notes.length) H = notesY + 18 * (notes.length - 1) + 8;
   H = up(H + 24);
-  const rect = (b, cls, fill, stroke, dash) => out.push(`  <rect${cls ? ` class="${cls}" rx="6"` : ''} x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="${fill}" stroke="${stroke}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
+  const rect = (b, cls, fill, stroke, dash) => out.push(`  <rect${cls ? ` class="${cls}"${cls === 'card' ? ' rx="6"' : ''}` : ''} x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="${fill}" stroke="${stroke}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
 
   const depth = (b) => (b.parent ? depth(b.parent) + 1 : 0);
-  const order = boxes.toSorted((a, b) => (a.type === 'card') - (b.type === 'card') || depth(a) - depth(b));
+  const rank = (b) => (b.type === 'card' ? 2 : b.over ? 1 : 0);
+  const order = boxes.toSorted((a, b) => rank(a) - rank(b) || depth(a) - depth(b));
   for (const b of order) {
     const [icon, stroke, dash, fill] = b.type === 'card' ? [b.icon && iconOf(b), b.color ?? (b.icon ? mainColor(iconOf(b)) : '#7D8998'), null, '#FFFFFF'] : GROUPS[b.kind];
-    rect(b.rect, b.type === 'card' ? 'card' : '', fill ?? 'none', b.color ?? stroke, dash);
+    rect(b.rect, b.type === 'card' ? 'card' : b.over ? 'over' : '', (!b.over && fill) || 'none', b.color ?? stroke, dash);
     const at = titleBox(b), pad = icon ? 40 : 12;
     if (icon) out.push(`  <aws-icon name="${icon}" x="${at.side === 'end' ? at.x1 - 32 : at.x0}" y="${at.low ? at.y1 - 32 : at.y0}" size="32"/>`);
     const tx = at.side === 'end' ? at.x1 - pad : at.x0 + pad;

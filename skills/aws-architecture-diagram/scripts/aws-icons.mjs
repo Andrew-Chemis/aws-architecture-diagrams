@@ -155,7 +155,7 @@ const isPaper = (i, W, H) => i.tag === 'rect' && !(Number(i.a.x) > 0) && !(Numbe
 
 // What a diagram says: its icons as nodes with the text under them, and which node each edge runs from and to.
 // A centred text whose baseline is within 56px under an icon, on its axis, is that node's label: a name and up to two lines.
-// An edge may also end at a box. The box stands for what its own from="…" says, or the icon in its corner, or the one icon in it.
+// An edge may also end at a box. The box stands for what its own from="…" says, or the icon in its corner, or the one icon in it (or several of one kind).
 export function structure({ items, look }) {
   const nodes = items.filter((i) => i.tag === 'aws-icon')
     .map((it) => ({ it, x: +it.a.x, y: +it.a.y, s: +it.a.size, labels: [], from: list(it.a.from), shown: it.a.name }));
@@ -173,7 +173,7 @@ export function structure({ items, look }) {
     const held = nodes.filter((n) => near([n.x, n.y], area, 0) && near([n.x + n.s, n.y + n.s], area, 0));
     const corner = held.find((n) => n.x === area.x0 && n.y === area.y0);
     if (corner && !from.length) corner.area = area;
-    boxes.push({ area, node: from.length ? { it, area, x: area.x0, y: area.y0, labels: [], from, shown: from.join(', ') } : corner ?? (held.length === 1 ? held[0] : undefined) });
+    boxes.push({ area, node: from.length ? { it, area, x: area.x0, y: area.y0, labels: [], from, shown: from.join(', ') } : corner ?? (new Set(held.map((n) => n.it.a.name)).size === 1 ? held[0] : undefined) });
   }
   boxes.sort((a, b) => (a.area.x1 - a.area.x0) * (a.area.y1 - a.area.y0) - (b.area.x1 - b.area.x0) * (b.area.y1 - b.area.y0));
   const atBox = ([x, y]) => boxes.find(({ area: b }) => near([x, y], b, GROUP_REACH) && !(x > b.x0 + GROUP_REACH && x < b.x1 - GROUP_REACH && y > b.y0 + GROUP_REACH && y < b.y1 - GROUP_REACH))?.node;
@@ -262,7 +262,7 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
       const stroke = c.stroke.toUpperCase(), card = cls.includes('card');
       if (card && (!c.fill || c.fill === 'none')) problems.push(`the card at ${x},${y} needs a fill: it hides the borders behind it`);
       // The VPC's purple; and the orange of Auto Scaling and red of security groups, which AWS draws across subnets.
-      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', spans: ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
+      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', spans: cls.includes('over') || ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
     },
     circle(a) {
       found.dots.push({ what: `the circle at ${a.cx},${a.cy}`, box: box(a.cx - a.r, a.cy - a.r, 2 * a.r, 2 * a.r) });

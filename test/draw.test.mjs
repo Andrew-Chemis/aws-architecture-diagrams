@@ -49,6 +49,15 @@ test('a card across two zones covers their borders, and the zones keep their tit
   assert.deepEqual(names(seen), ['Customers > Balancer', 'Balancer > Service']);
 });
 
+test('an empty group over things in two zones is an outline round them', () => {
+  const zone = (k, c) => `  z${k} az "Zone ${k}" {\n    p${k} public "Public ${k}" {\n      n${k} elb "Node ${k}" @${c},2\n    }\n    q${k} private "Private ${k}" {\n      t${k} lambda "Task ${k}" @${c},3\n    }\n  }\n`;
+  const { stderr, src, seen } = draw(`users users "Customers" @1-2,1\nvpc vpc "VPC" {\n${zone(1, 1)}${zone(2, 2)}  lb sg "Balancer group" @1-2,2\n  svc group "Service" @1-2,3\n}\nusers -> lb "HTTPS"\nlb -> svc ":8080"`);
+  assert.equal(stderr, '');
+  assert.equal(src.match(/class="over"/g).length, 2);
+  assert.ok(src.indexOf('class="over"') > src.lastIndexOf('#E6F6F7'), 'the outlines are drawn over the subnets');
+  for (const [, d] of src.matchAll(/class="edge[^>]* from="[^>]* d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
+});
+
 test('--drawio and --dark work from a layout file', () => {
   const { base, stderr } = draw(example, '--drawio', '--dark');
   assert.equal(stderr, '');

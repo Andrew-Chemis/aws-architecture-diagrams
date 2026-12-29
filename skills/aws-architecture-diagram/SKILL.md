@@ -64,8 +64,8 @@ ship -> table request "PutItem"
 
 - **Thing:** `id icon "Name" "line" "line" @column,row`. The icon is a service's usual short name (`lambda`, `s3`, `ecr`, `codebuild`,
   `step-functions`), or `user`, `users`, `client`, `internet`, `github`, `alb`, `nlb`, `nat`, `igw`, `endpoint`, `rule`.
-- **Card:** `id card "Name" "line" @c,r` is a plain box; `card:icon` has a service's icon. It may cover several places (`@2,4-5`),
-  as a load balancer or a service across two zones does, or an event bus across columns.
+- **Card:** `id card "Name" "line" @c,r` is a plain box; `card:icon` has a service's icon. It may cover several places (`@2-4,5`),
+  as an event bus does.
 - **Box around things:** end the line with `{`, and close with `}`. Kinds: `cloud`, `account`, `region`, `vpc`, `az`, `public`, `private`
   (subnets), `sg`, `asg`, `datacenter`, `group` (a stack or a part), and `card` or `card:icon` (a pipeline with its stages, an ECS service
   with its tasks). A box fits what is in it; give it `@1-3,4-5` to make it larger, or when it is empty (then without braces).
@@ -81,10 +81,29 @@ Columns and rows are numbered cells, as wide as what is in them; numbers may be 
 - Time runs left to right. People and outside systems are in column 0, outside `cloud`. The main path is one straight row.
 - Put what a line joins in the same row or column with nothing between them, so the line is straight. A line can't pass through a thing.
 - A deploy pipeline is its own row above what it deploys. What a stage writes to goes in the row under it, in its column.
-- A VPC with two zones: one `az` box above the other, each with its public subnet on the left and its private one on the right. The load
-  balancer and the service are cards inside `vpc`, not inside a zone, across the inner rows of both; each NAT gateway has the outer row of its
-  zone to itself. For example zone 1 is rows 4-5 and zone 2 rows 6-7: NAT gateways in rows 4 and 7, load balancer `@2,5-6`, subnets
-  `@2,4-5` and `@2,6-7` behind it, internet gateway `@1,5-6` inside `vpc`. More subnet tiers are more columns.
+- A VPC with two zones: the zones side by side, a row for each tier (public, application, data), traffic running down. Each zone gets its own
+  icon of what runs there (load balancer node, task, instance, database), and an empty `sg`, `asg` or `group` across both draws the outline
+  round them. Lines join the outlines, not the icons. NAT gateways go in the outer columns:
+
+  ```
+  igw igw "Internet gateway" @2-3,1
+  az1 az "Availability Zone 1" {
+    pub1 public "Public 10.0.0.0/24" {
+      nat1 nat "NAT gateway" @1,2
+      lb1 alb "orders-alb" "node" @2,2
+    }
+    app1 private "App 10.0.2.0/24" @1-2,3 {
+      task1 fargate "orders" "512 CPU, 1 GB" @2,3
+    }
+  }
+  az2 az "Availability Zone 2" { ... the same in columns 3 and 4, the outer one for its NAT gateway ... }
+  lb sg "Load balancer group" @2-3,2
+  svc sg "Service group" @2-3,3
+  igw -> lb request "HTTPS :443"
+  lb -> svc request "HTTP :8080"
+  ```
+
+  Where the source doesn't say which zone something is in, say so in a `note`. For one service drawn once, use a card across both zones instead.
 - Many services on one bus: the services side by side in a row, the bus a card under them across all their columns.
 - Over about 45 things, draw an overview and one picture per part.
 
