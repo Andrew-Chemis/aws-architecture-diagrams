@@ -58,6 +58,7 @@ export function read(text) {
     doc.items.set(a, item);
     item.parent?.kids.push(item);
     if (item.type === 'row' && (cells || !item.icon || bare.at(-1) === '{')) fail(`"${a}" is in a list, which holds services one under the other: no place, no box`);
+    if (item.type === 'row' && strings.length > 2) fail(`"${a}" is in a list: a name and one line`);
     if (bare.at(-1) === '{') { open.push(item); item.box = kind !== 'list'; }
     if (bare.at(-1) === '}') item.box = true;
     if (item.type === 'group') item.box = true;
@@ -102,6 +103,11 @@ export function read(text) {
     for (const z of zones) { z.out = v; z.cells = { ...z.cells, r1: gate.cells.r1 }; }
   }
   trim(doc, leaves);
+  // Between a list and the bus under it, the words say which way an event goes, not only the arrow.
+  for (const e of doc.edges) {
+    const [a, b] = [doc.items.get(e.from), doc.items.get(e.to)], bus = (i) => i?.type === 'card' && /eventbridge/i.test(i.icon ?? '');
+    if (e.lines.length && !e.both && ![a, b].some((i) => i?.rows && i.cells.c1 < i.cells.c2) && ((a?.rows && bus(b)) || (bus(a) && b?.rows))) { e.head = true; e.lines = [a.rows ? 'publishes' : 'consumes', ...e.lines]; }
+  }
   leaves.forEach((a, i) => leaves.slice(i + 1).forEach((b) => {
     if (a.cells.c1 <= b.cells.c2 && b.cells.c1 <= a.cells.c2 && a.cells.r1 <= b.cells.r2 && b.cells.r1 <= a.cells.r2) errors.push(`"${a.id}" and "${b.id}" share a place`);
   }));
@@ -124,7 +130,7 @@ const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box)
 function place(doc, extra, widen = new Map()) {
   const items = [...doc.items.values()].filter((i) => i.type !== 'row'), boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
   for (const i of leaves) {
-    i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : NAME, !k)));
+    i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : i.type === 'card' ? NAME + 2 : NAME, !k)));
     const n = i.lines.length;
     i.textH = n ? 68 + LINE * (n - 1) : 48; // of icon and text together
     if (i.type === 'node' || i.icon) { i.w = up(Math.max(48, i.textW), 16); i.above = 24; i.below = 24 + (n ? 22 + LINE * (n - 1) + 2 : 0); }
@@ -133,14 +139,14 @@ function place(doc, extra, widen = new Map()) {
     if (i.rows) { measure(i, doc.edges); continue; }
     // A long card says what it is beside its icon, which keeps it low.
     i.bar = i.type === 'card' && i.icon && i.cells.c1 < i.cells.c2 && i.cells.r1 === i.cells.r2 && n < 4;
-    if (i.bar) { i.w = up(i.textW + 60 + 32, 16); i.above = i.below = 32; continue; }
+    if (i.bar) { i.w = up(i.textW + 60 + 40, 16); i.above = i.below = 32; continue; }
     if (i.type === 'card') { i.w += 32; i.above += i.icon ? 16 : 12; i.below += i.icon ? 14 : 12; i.above = up(i.above); i.below = up(i.below); }
   }
   // Lists in one row start level, and so do their first rows.
-  for (const l of leaves.filter((i) => i.rows)) l.above = Math.max(...leaves.filter((i) => i.rows && i.cells.r1 === l.cells.r1).map((i) => i.first));
-  for (const l of leaves.filter((i) => i.rows)) l.first = l.above;
+  for (const l of leaves.filter((i) => i.rows && !i.strip)) l.above = Math.max(...leaves.filter((i) => i.rows && !i.strip && i.cells.r1 === l.cells.r1).map((i) => i.first));
+  for (const l of leaves.filter((i) => i.rows && !i.strip)) l.first = l.above;
   // They end level too, so a line from one to the next is straight.
-  for (const l of leaves.filter((i) => i.rows && i.cells.r1 === i.cells.r2)) l.below = Math.max(...leaves.filter((i) => i.rows && i.cells.r1 === l.cells.r1 && i.cells.r2 === l.cells.r1).map((i) => i.below));
+  for (const l of leaves.filter((i) => i.rows && !i.strip && i.cells.r1 === i.cells.r2)) l.below = Math.max(...leaves.filter((i) => i.rows && !i.strip && i.cells.r1 === l.cells.r1 && i.cells.r2 === l.cells.r1).map((i) => i.below));
   for (const b of boxes) {
     b.titleW = wide(b.lines[0] ?? '', NAME, true);
     b.two = b.type === 'group' && GROUPS[b.kind][0] && b.lines.length > 1; // two lines fit beside a corner icon
@@ -222,7 +228,8 @@ function place(doc, extra, widen = new Map()) {
       const aisle = borders && Math.max(0, ...boxes.filter((o) => o.aisle && o.cells.c1 <= a && o.cells.c2 >= b).map((o) => up(o.tagW + 40 - borders - half(a) - half(b))),
         ...leaves.filter((l) => l.beside && l.cells.c1 <= a && l.cells.c2 >= b).flatMap((l) => [64, ...doc.edges.filter((e) => e.from === l.id && e.lines.length).map((e) => 2 * (text(e) + 16))]),
         ...doc.edges.filter((e) => [e.from, e.to].every((id) => { const o = doc.items.get(id); return o.aisle && o.cells.c1 <= a && o.cells.c2 >= b; })).map((e) => 2 * (text(e) + 12)));
-      return Math.max(Math.min(aisle, ZONE_GAP), borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
+      const lists = [a, b].every((c) => leaves.some((l) => l.rows && l.cells.c1 === c && l.cells.c2 === c));
+      return Math.max(Math.min(aisle, ZONE_GAP), lists ? 24 : borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
     });
     let grew = false;
     for (const b of boxes) { // a title must fit in its box
@@ -265,7 +272,7 @@ function place(doc, extra, widen = new Map()) {
       const w = c1 === c2 ? Math.max(...leaves.filter((o) => o.type === 'card' && o.cells.c1 === c1 && o.cells.c2 === c1).map((o) => o.w)) : x1 - x0;
       l.rect = { x0: l.cx - w / 2, x1: l.cx + w / 2, y0: r1 === r2 ? l.cy - l.above : rows.get(r1).lo, y1: r1 === r2 ? l.cy + l.below : rows.get(r2).hi };
       l.axis = l.cy; // lines meet a tall card at the level of its row, and what it says is in its middle
-      if (l.rows) { l.rows.forEach((q, k) => { q.dy = l.rect.y0 - l.cy + l.first + ROW * k; }); l.axis = l.cy + l.rows[0].dy; }
+      if (l.rows) { l.rows.forEach((q, k) => { q.dy = l.strip ? 0 : l.rect.y0 - l.cy + l.first + ROW * k; }); l.axis = l.cy + l.rows[0].dy; }
       else if (r1 !== r2) l.cy = up((l.rect.y0 + l.rect.y1 + (l.icon ? 48 - l.textH : 0)) / 2, 4);
     }
   }
@@ -295,7 +302,7 @@ function place(doc, extra, widen = new Map()) {
     if (i.axisX !== undefined) i.axisX += dx;
     if (i.rect) i.rect = { x0: i.rect.x0 + dx, x1: i.rect.x1 + dx, y0: i.rect.y0 + dy, y1: i.rect.y1 + dy };
   }
-  for (const l of leaves) for (const q of l.rows ?? []) { q.rect = l.rect; q.cy = l.cy + q.dy; }
+  for (const l of leaves) for (const q of l.rows ?? []) { q.host = l; q.rect = l.rect; q.cy = l.cy + q.dy; }
   for (const b of boxes) { b.title = null; b.cards = lies(b) ? [] : items.filter((i) => lies(i) && !isIn(i, b) && !isIn(b, i)).flatMap((i) => (i.over ? frame(i.rect) : [i.rect])); }
   // A title that a card covers everywhere gets room beside the card, where the box has a column of its own there.
   let grew = false;
@@ -312,18 +319,24 @@ function place(doc, extra, widen = new Map()) {
 
 /** The size of a list: its name, and a row for each service, wide enough for the labels of the lines under and over it. */
 function measure(l, edges) {
-  const said = (i, k) => wide(i.lines[k] ?? '', k ? SUB : NAME, !k);
+  l.strip = l.cells.c1 < l.cells.c2 && l.cells.r1 === l.cells.r2; // a list along several columns has its services side by side
+  const said = (i, k) => wide(i.lines[k] ?? '', k ? SUB : i.rows ? NAME + 2 : NAME, !k);
   l.head = (l.lines.length ? 28 + LINE * (l.lines.length - 1) : 8) + (l.icon ? 8 : 0);
   l.first = up(l.head + ROW / 2);
   const ends = edges.flatMap((e) => [[e.from, e.to], [e.to, e.from]].filter(([a]) => a === l.id).map(([, b]) => [e, b]));
   l.slots = {};
   for (const side of ['above', 'below']) {
     const own = ends.filter(([e]) => (side === 'above' ? e.up === l.id : e.down === l.id)).map(([e]) => e).sort((a, b) => (b.from === l.id) - (a.from === l.id));
-    l.slots[side] = own.map((e) => [e, Math.max(16, ...e.lines.map((t) => wide(t, SUB) + 24))]);
+    l.slots[side] = own.map((e) => [e, Math.max(16, ...e.lines.map((t) => wide(t, SUB) + 18))]);
   }
   const taken = Object.values(l.slots).map((own) => own.reduce((n, [, w]) => n + w, own.length ? 16 : 0));
   l.w = up(Math.max(...l.lines.map((_, k) => said(l, k) + 24 + (l.icon ? 32 : 0)), ...l.rows.flatMap((q) => q.lines.slice(0, 2).map((_, k) => said(q, k) + 12 + 32 + 8 + 16)), ...taken), 16);
   l.above = l.first; l.below = up(ROW * (l.rows.length - 1) + ROW / 2 + 8);
+  if (!l.strip) return;
+  l.titleW = Math.max(...l.lines.map((_, k) => said(l, k)), 0) + 36 + (l.icon ? 32 : 0);
+  let x = l.titleW;
+  for (const q of l.rows) { q.dx = x; x += up(40 + Math.max(...q.lines.slice(0, 2).map((_, k) => said(q, k))) + 28, 4); }
+  l.w = up(x, 16); l.above = l.below = l.first = 24;
 }
 /** Where along the top or bottom of a list one of its lines goes: each has room for its label on its right. */
 function slot(l, edge) {
@@ -363,6 +376,7 @@ function ports(i, leaving, edge) {
     ]);
   }
   const { x0, y0, x1, y1 } = i.rect, out = [];
+  if (i.host?.strip) return [-1, 1].map((d) => ({ x: up(x0 + i.dx + 16), y: d < 0 ? y0 - 8 : y1 + 8, dir: d < 0 ? 3 : 1, cost: 0 }));
   if (i.type === 'row') return [0, 16, -16].flatMap((o) => [{ x: x0 - 8, y: i.cy + o, dir: 2, cost: o ? 3 : 0 }, { x: x1 + 8, y: i.cy + o, dir: 0, cost: o ? 3 : 0 }]);
   const [mx, my] = [(i.rows && slot(i, edge)) ?? i.axisX ?? up((x0 + x1) / 2), i.axis ?? up((y0 + y1) / 2)];
   const slack = i.over || i.rows ? 32 : i.box || i.cells.r1 !== i.cells.r2 || i.cells.c1 !== i.cells.c2 ? 240 : 32; // a small card is met in the middle, a long one anywhere
@@ -419,6 +433,11 @@ function attempt(doc, extra) {
     busy: [...leaves.flatMap((l) => (l.type === 'card' ? [l.rect] : [iconBox(l), textBox(l)])), ...titles], lines: drawn.map((e) => e.pts), borders: boxes.map((b) => b.rect),
   });
   labelled.forEach((e, k) => { e.spot = spots[k]; });
+  // What a list publishes and consumes stands right under it, at one height for all of them.
+  for (const e of labelled.filter((q) => q.head && q.pts.length === 2 && q.pts[0][0] === q.pts[1][0])) {
+    const l = e.a.rows ? e.a : e.b, x0 = e.pts[0][0] + 6, y0 = l.cy < e.pts[0][1] ? l.rect.y1 + 8 : l.rect.y0 - 8 - e.h;
+    e.spot = { ...e.spot, box: { x0, y0, x1: x0 + e.w, y1: y0 + e.h }, anchor: 'start' };
+  }
   const tight = labelled.filter((e) => e.spot.hits);
   const jogs = drawn.filter(({ pts }) => pts.slice(2, -1).some((q, k) => Math.abs(q[0] - pts[k + 1][0]) + Math.abs(q[1] - pts[k + 1][1]) < 24)).length;
   const score = lost.length * 100 + tight.length + jogs;
@@ -494,28 +513,30 @@ export function svg(doc, laid, iconOf, mainColor) {
     const tx = at.side === 'middle' ? b.axisX : at.side === 'end' ? at.x1 - pad : at.x0 + pad;
     b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : b.two ? 14 : 21) + LINE * k, l, `${at.side === 'start' ? '' : ` text-anchor="${at.side}"`} fill="${k ? MUTED : ink}"`));
   }
-  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
+  const tint = (hex) => `#${[1, 3, 5].map((k) => Math.round(255 - (255 - parseInt(hex.slice(k, k + 2), 16)) * 0.07).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.bar ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
   // A gateway on a border hides it.
   for (const n of leaves.filter((l) => l.beside)) out.push(`  <rect x="${n.cx - 28}" y="${n.cy - 20}" width="56" height="8" fill="#FFFFFF"/>`);
   for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${e.from} -> ${e.to}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a${doc.flows.indexOf(e.style)})"` : ''}/>`);
   for (const e of drawn.filter((q) => q.spot)) {
     const { box: b, anchor } = e.spot, lx = anchor === 'middle' ? (b.x0 + b.x1) / 2 : anchor === 'end' ? b.x1 : b.x0;
-    e.lines.forEach((l, k) => text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, b.y0 + 10 + 14 * k, l, ` fill="${e.style.color}"`));
+    e.lines.forEach((l, k) => text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, b.y0 + 10 + 14 * k, l, ` fill="${e.head && !k ? MUTED : e.style.color}"`));
   }
   for (const l of leaves.filter((n) => n.rows)) {
     const { x0, y0 } = l.rect, tx = x0 + (l.icon ? 40 : 12);
     if (l.icon) out.push(`  <aws-icon name="${iconOf(l)}" x="${x0}" y="${y0}" size="32"/>`);
-    l.lines.forEach((t, k) => text(k ? 'group more' : 'group', tx, y0 + (l.icon && l.lines.length > 1 ? 14 : 21) + LINE * k, t, ` fill="${k ? MUTED : INK}"`));
+    l.lines.forEach((t, k) => text(k ? 'group more' : 'group part', tx, l.strip ? l.cy + (l.lines.length > 1 ? -2 : 4) + LINE * k : y0 + (l.icon && l.lines.length > 1 ? 14 : 22) + LINE * k, t, ` fill="${k ? MUTED : INK}"`));
     for (const q of l.rows) {
-      out.push(`  <aws-icon name="${iconOf(q)}" x="${x0 + 12}" y="${q.cy - 16}" size="32"/>`);
+      const qx = l.strip ? up(x0 + q.dx, 4) : x0 + 12;
+      out.push(`  <aws-icon name="${iconOf(q)}" x="${qx}" y="${q.cy - 16}" size="32"/>`);
       const two = q.lines.length > 1;
-      q.lines.slice(0, 2).forEach((t, k) => text(k ? 'sub from' : 'name from', x0 + 52, q.cy + (two ? -2 : 4) + LINE * k, t));
+      q.lines.slice(0, 2).forEach((t, k) => text(k ? 'sub from' : 'name from', qx + 40, q.cy + (two ? -2 : 4) + LINE * k, t));
     }
   }
   for (const n of leaves.filter((l) => l.bar)) {
-    const x = up(n.cx - (n.textW + 60) / 2, 4), y = n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
+    const x = n.rect.x0 + 12, y = n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
     out.push(`  <aws-icon name="${iconOf(n)}" x="${x}" y="${n.cy - 24}" size="48"/>`);
-    n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', x + 60, y + LINE * k, l));
+    n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from part', x + 60, y + LINE * k, l));
   }
   for (const n of leaves.filter((l) => !l.rows && !l.bar)) {
     if (n.beside) { n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', n.cx + n.nameX, n.cy + 5 + LINE * k, l)); }
@@ -548,6 +569,7 @@ ${doc.flows.map(marker).join('\n')}
       .from { text-anchor: start; }
       .to { text-anchor: end; }
       .group { font-size: ${NAME}px; font-weight: 700; }
+      .part { font-size: ${NAME + 2}px; }
       .tagged { font-size: ${SUB}px; font-weight: 700; text-anchor: middle; }
       .more { font-size: ${SUB}px; font-weight: 400; }
       .tagged.more { font-size: 10px; }

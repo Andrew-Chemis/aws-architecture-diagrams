@@ -65,8 +65,8 @@ ship -> table request "PutItem"
   `step-functions`), or `user`, `users`, `client`, `internet`, `github`, `alb`, `nlb`, `nat`, `igw`, `endpoint`, `rule`.
 - **Card:** `id card "Name" "line" @c,r` is a plain box; `card:icon` has a service's icon. It may cover several places (`@2-4,5`),
   as an event bus does.
-- **List:** `id list "orders" "what it does" @c,r {`, then its services without places, one a line, and `}`: a compact card with an icon and name
-  on each row. Lines go to the list (`orders -> pricing sync "price"`), or to one row where that matters.
+- **List:** `id list "orders" "what it does" @c,r {`, then its services without places, one a line, and `}`: a card with an icon, a name and one
+  line on each row. Lines go to the list (`orders -> pricing sync "price"`).
 - **Box around things:** end the line with `{`, and close with `}`. Kinds: `cloud`, `account`, `region`, `vpc`, `az`, `public`, `private`
   (subnets), `sg`, `asg`, `datacenter`, `group` (a stack or a part), and `card` or `card:icon` (a pipeline with its stages, an ECS service
   with its tasks). A box fits what is in it; give it `@1-3,4-5` to make it larger, or when it is empty (then without braces).
@@ -77,7 +77,7 @@ ship -> table request "PutItem"
 
 ## Placing
 
-Columns and rows are numbered cells, as wide as what is in them. A thing at `@0,5-6` sits midway.
+Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits midway.
 
 - Time runs left to right. People and outside systems: column 0, outside `cloud`. The main path is one straight row.
 - Put what a line joins in one row or column with nothing between, so the line is straight.
@@ -105,13 +105,14 @@ Columns and rows are numbered cells, as wide as what is in them. A thing at `@0,
   lb1 -> task1 request "HTTP :8080"      (and both again in zone 2)
   ```
 
-  A `note` says what the straight lines hide: a load balancer reaches targets in both zones, and which zone something is in when the
-  source doesn't say. Who uses the writer and who the reader is a guess unless the source names an endpoint: draw one line from outline to outline (`svc -> db`).
+  A `note` says what the straight lines hide: a load balancer reaches targets in both zones, and the source may not say which zone holds what.
+  Unless the source names the writer or reader endpoint, draw one line from outline to outline (`svc -> db`).
 - A VPC where every zone holds the same things and none needs an icon in each: no zones. Draw one subnet box, "2 isolated subnets, one in
   each zone", with each thing in it once. Use a card across both zones only beside things that do differ by zone.
-- **Several services or stacks that call each other, or over about 20 things: a `list` for each part,** and no lines inside a part. The lists
-  stand side by side in one row (two short ones may be stacked beside a tall one at `@4,2-3`), an API in front as a card across the row above, a bus as a
-  card across the row below. Parts that call each other are neighbours. One line each way between a part and the bus, with the event names.
+- **Several services or stacks that call each other, or over about 20 things: a `list` for each part,** no lines inside, about 4 rows:
+  functions of one kind share a row ("4 event functions"). An API in front is a card across the row above (`@2-7,1`), a bus a card across the row
+  below, a side system a list across the last row. Parts that call each other are neighbours; one with no line to the API or the bus
+  shares a column with another (`@5,2` and `@5,3`). One line each way between part and bus, with event names.
 
 ## Icons
 

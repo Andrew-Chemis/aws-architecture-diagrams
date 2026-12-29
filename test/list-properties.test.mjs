@@ -20,7 +20,12 @@ function system(seed) {
         ${Array.from({ length: 1 + upTo(7) }, (_, i) => `${id}r${i} lambda "${pick('Get', 'TableUpdate', 'OnPackageCreated')}" ${pick('', '"on table stream"', '"key: orderId and productId"')}`).join('\n')}
       }`).join('\n')}
       bus card:eventbridge "bus" "custom event bus" @1-${count},3
+      side list "listener" "tests only" @1-${count},4 {
+        hear lambda "OnEvents" "every event"
+        keep dynamodb "Listeners"
+      }
     }
+    bus -> side event "every event"
     users -> front call "GraphQL"
     ${ids.map((id) => `front -> ${id} call "${pick('query', 'query, start and stop')}"\n${id} -> bus event ${events()}\nbus -> ${id} event ${events()}`).join('\n')}
     ${ids.slice(1).map((id, k) => (next() < 0.5 ? `s${k} -> ${id} call "${pick('price', 'validate')}"` : '')).join('\n')}` };
@@ -42,6 +47,22 @@ test('every generated system of lists passes the lint with nothing to note, no l
 test('lists in one row start level, and every line of theirs is straight', () => each((r) => {
   assert.equal(new Set(r.ids.map((id) => r.doc.items.get(id).rect.y0)).size, 1);
   for (const e of r.laid.drawn) assert.equal(e.pts.length, 2, `${e.from} to ${e.to}`);
+}));
+
+test('what a list publishes and consumes is said in words, at one height, inside its own width', () => each((r) => {
+  const own = r.laid.drawn.filter((e) => e.head);
+  assert.equal(own.length, 2 * r.ids.length);
+  assert.equal(new Set(own.map((e) => e.spot.box.y0)).size, 1);
+  for (const e of own) {
+    const l = e.a.rows ? e.a : e.b;
+    assert.equal(e.lines[0], e.a.rows ? 'publishes' : 'consumes');
+    assert.ok(e.spot.box.x0 >= l.rect.x0 && e.spot.box.x1 <= l.rect.x1, `${e.lines} runs out from under ${l.id}`);
+  }
+}));
+
+test('a list along several columns has its services side by side', () => each((r) => {
+  const [a, b] = r.doc.items.get('side').rows;
+  assert.ok(a.cy === b.cy && b.dx > a.dx + 72);
 }));
 
 test('what a list says fits in it', () => each((r) => {
