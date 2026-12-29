@@ -18,7 +18,7 @@ the Node it finds, also when `node` is not on the PATH, so do not search the dis
 2. **Draw.** In one command, write the layout file and run it: `cat > architecture.txt <<'E' ... E` then
    `sh $S/node.sh draw.mjs architecture.txt`. It writes `architecture.svg`, `.png` and `.src.svg`. The first run downloads the icons.
    If it names a fault, fix that line and run it again; a picture too wide needs a new layout, two lines that cross need nothing.
-3. **Look** at the PNG once (none without a browser; install nothing). Change the layout file only for something a reader would trip on: a long detour, a wrong fact. That is one more run at most.
+3. **Look** at the PNG, if any, once. Change the layout file only for something a reader would trip on: a long detour, a wrong fact. That is one more run at most.
 4. **Answer** briefly: where the files are, what is left out or assumed.
 
 Add `--drawio` for an editable draw.io file, `--dark` for a dark one (`architecture-dark.svg`).
@@ -88,10 +88,10 @@ downward. A thing at `@0,5-6` sits midway.
   `cloud`, never as a `card`. A VPC's subnets are rows: public, private, data.
 - Put what a line joins in one row or column with nothing between, so the line is straight.
 - A deploy pipeline is its own row above what it deploys. What a stage writes to goes in the row under it, in its column.
-- **A VPC with two zones and things in both:** its own kind of file. Read `reference/vpc.md`. There,
-  `--traffic` in place of `way` lines.
+- **Two zones with things in both:** alone, read `reference/vpc.md` (`--traffic` there, not `way`). Beside more of a
+  system, such as a pipeline, read `reference/zones.md`: one zone above the other.
 - Unless the source names the writer or reader endpoint, do not say which one a service uses.
-- **Any other VPC, with three zones or beside more of the system:** no zones. One box for the subnets of a kind, "3 private subnets, one in each zone",
+- **Any other VPC, or three zones:** no zones. One box for the subnets of a kind, "3 private subnets, one in each zone",
   with each thing in it once and its count ("Auto Scaling 2 to 4").
 - **Three services or more, each with a stack or folder of its own, that hand one thing on by events (an order):** steps, also when the request is
   only "an architecture diagram". Read `reference/journey.md`. One stack, also one with several workflows, is a map with numbered lines.

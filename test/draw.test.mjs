@@ -43,6 +43,16 @@ test('things in one row, or a thing and a wide card, are joined by a straight li
   for (const [, d] of src.matchAll(/class="edge[^>]* d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
 });
 
+test('the example in reference/zones.md draws with no fault, and zones side by side beside other services are named', () => {
+  const file = fs.readFileSync(new URL('reference/zones.md', skill), 'utf8').match(/```\n([\s\S]*?)```/)[1].replaceAll('card:fargate', 'card:lambda').replaceAll('card:alb', 'card:elb').replace(' ecr ', ' lambda ');
+  const { stderr, stdout } = draw(`flow request blue "Request"\nflow out grey dashed "Outbound"\n${file}`);
+  assert.equal(stderr, '');
+  assert.doesNotMatch(stdout, /tight|notes|side by side/);
+  const beside = (more) => draw(`vpc vpc "VPC" {\n  z1 az "Zone 1" {\n    a lambda "A" @1,2\n  }\n  z2 az "Zone 2" {\n    b lambda "B" @2,2\n  }\n}\n${more}`).stdout;
+  assert.match(beside('c lambda "C" @1,1\nc -> a'), /side by side.*reference\/zones\.md/);
+  assert.doesNotMatch(beside('a -> b'), /side by side/);
+});
+
 test('a card across two zones covers their borders, and the zones keep their titles', () => {
   const zone = (k, r) => `  z${k} az "Availability Zone ${k}" {\n    p${k} public "Public ${k}" @2,${r}-${r + 1}\n    q${k} private "Private ${k}" @3,${r}-${r + 1}\n  }\n`;
   const { stderr, src, seen } = draw(`users users "Customers" @0,2-3\nvpc vpc "VPC" {\n${zone(1, 1)}${zone(2, 3)}  alb card:elb "Balancer" ":443" @2,2-3\n  svc card:lambda "Service" @3,2-3\n}\nusers -> alb "HTTPS"\nalb -> svc ":8080"`);

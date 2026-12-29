@@ -126,6 +126,34 @@ test('things in one row change places where that takes most crossings away, and 
   assert.ok(laid.drawn.every((e) => e.pts.length === 2));
 });
 
+/** A VPC with two zones as bands, with one or two NAT gateways, with or without target groups and a database, beside other services. */
+function bands(seed) {
+  const next = random(seed), some = () => next() < 0.5, groups = some(), data = some(), nats = some() ? [1, 2] : [1], app = groups ? 4 : 3, last = data ? app + 1 : app;
+  const zone = (k) => `az${k} az "Availability Zone ${k}" {\npub${k} public "Public subnet 10.0.${k}.0/24" @2,${2 * k + 1}-${2 * k + 2}${nats.includes(k) ? ` {\nnat${k} nat "NAT gateway ${k}" @2,${k === 1 ? 3 : 6}\n}` : ''}\npri${k} private "Private subnet" @${app},${2 * k + 1}-${2 * k + 2}\n${data && (k === 1 || some()) ? `dat${k} private "Data subnet" @${last},${2 * k + 1}-${2 * k + 2}\n` : ''}}`;
+  return `flow request blue "Request"\nflow out grey dashed "Outbound"\nusers users "Users" @0,4-5\naws cloud "AWS Cloud" {\nrepo ecr "images" "tag: latest" @${app},1\nvpc vpc "VPC 10.0.0.0/16" {\nigw igw "Internet gateway" @1,4-5\n${zone(1)}\n${zone(2)}\nalb card:alb "Balancer" "HTTP :80" @2,4-5\n${groups ? 'blue card "blue-tg" @3,4\ngreen card "green-tg" @3,5\n' : ''}svc card:fargate "orders" "2 tasks" @${app},4-5${data ? `\ndb card:aurora "Orders" "PostgreSQL" @${last},4-5` : ''}\n}\n}\nusers -> igw request "HTTP :80"\nigw -> alb request "HTTP :80"\n${groups ? 'alb -> blue request\nalb -> green request\nblue -> svc request\ngreen -> svc request "after shift"' : 'alb -> svc request "HTTP :80"'}\n${data ? 'svc -> db request ":5432"\n' : ''}pri1 -> nat1 out\nnat1 -> igw out\n${nats[1] ? 'pri2 -> nat2 out\nnat2 -> igw out\n' : ''}svc -> repo out "image pull"`;
+}
+
+test('zones one above the other are bands of one length, and a request runs straight from left to right through what covers both', () => {
+  for (let seed = 0; seed < 16; seed++) {
+    const { doc, errors } = read(bands(seed));
+    assert.deepEqual(errors, []);
+    const laid = lay(doc), [a, b, alb, svc] = ['az1', 'az2', 'alb', 'svc'].map((id) => doc.items.get(id).rect), why = `seed ${seed}`;
+    assert.deepEqual([a.x0, a.x1], [b.x0, b.x1], why);
+    assert.ok(b.y0 - a.y1 >= 48, why);
+    for (const c of [alb, svc]) assert.ok(c.y0 < a.y1 && c.y1 > b.y0, why);
+    for (const e of laid.drawn.filter((q) => q.style.id === 'request')) assert.ok(e.pts.length === 2 && e.pts[0][1] === e.pts[1][1] && e.pts[1][0] > e.pts[0][0], `${why}: ${e.from} -> ${e.to} ${JSON.stringify(e.pts)}`);
+    const src = svg(doc, laid, (i) => `Arch_${i.icon}_48`, () => '#ED7100');
+    assert.deepEqual(lint(parse(src)).problems, [], why);
+    // Every box keeps its icon and name in its top left corner.
+    for (const box of laid.boxes) assert.deepEqual([box.title.x0, box.title.y0], [box.rect.x0, box.rect.y0], `${why}: ${box.id}`);
+  }
+});
+
+test('a service with parts in it has a light fill of its own colour, and its parts are white', () => {
+  const { doc } = read('p card:codepipeline "Pipeline" {\n  a codebuild "Build" @1,1\n  b codedeploy "Deploy" @2,1\n}\na -> b'), src = svg(doc, lay(doc), (i) => `Arch_${i.icon}_48`, () => '#C925D1');
+  assert.deepEqual([...src.matchAll(/class="card"[^>]* fill="(#\w+)"/g)].map((m) => m[1]), ['#FBF0FC', '#FFFFFF', '#FFFFFF']);
+});
+
 test('where lines are packed a label stands on its own line, with the line cut behind it', () => {
   const lines = [-32, -16, 0, 16, 32].map((d) => [[100, 100 + d], [500, 100 + d]]), [spot] = placeLabels([{ w: 40, h: 12, pts: lines[2] }], { busy: [], lines, borders: [] });
   assert.ok(spot.mask, JSON.stringify(spot));

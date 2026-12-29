@@ -41,3 +41,8 @@ The best picture was often the skill's, and its three runs varied more.
 The fourth round (the last two rows) was slower because the script refused layouts that it should have drawn: on crowded maps its own labels
 ended up on lines or off the page, and Claude had to write them again. Since then all 150 crowded random maps pass, from 98, and the
 layout it refused first draws as written. No blind test has covered that fix.
+
+The person who owns this repository then graded eight pairs from earlier rounds, without being told which picture was whose: four systems, all of
+them tuned samples by then. They preferred the skill's picture in six and called all eight of its pictures good enough to use, against two of
+the other eight. Both losses were a container app whose zones the skill had put side by side. Since then a VPC beside
+more of a system has one zone above the other.

@@ -106,6 +106,11 @@ export function read(text) {
     for (const e of doc.edges.filter((q) => q.from === gate.id)) if (doc.edges.some((q) => q.to === gate.id && String(q.lines) === String(e.lines))) e.lines = e.no ? [''] : [];
     for (const z of zones) { z.out = v; z.cells = { ...z.cells, r1: gate.cells.r1 }; }
   }
+  // Zones one above the other are bands of one length, whatever each holds.
+  for (const v of doc.items.values()) {
+    const bands = stacked(v.kids?.filter((k) => k.kind === 'az' && k.cells) ?? []);
+    for (const z of bands) z.cells = { ...z.cells, c1: Math.min(...bands.map((b) => b.cells.c1)), c2: Math.max(...bands.map((b) => b.cells.c2)) };
+  }
   for (const w of doc.ways) w.stops = follow(w, doc, errors);
   trim(doc, leaves);
   // Between a list and the bus under it, the words say which way an event goes, not only the arrow.
@@ -140,6 +145,18 @@ function follow({ ids, line }, doc, errors) {
   }
   return stops;
 }
+
+/** The zones from top to bottom when each is wholly under the one before it, and none when they are not. */
+function stacked(zones) {
+  const all = zones.toSorted((a, b) => a.cells.r1 - b.cells.r1);
+  return all.length > 1 && all.every((z, i) => !i || z.cells.r1 > all[i - 1].cells.r2) ? all : [];
+}
+
+/** Whether a VPC with its zones side by side stands beside other services: there, zones one above the other let a request run straight. */
+const abreast = (doc) => [...doc.items.values()].some((v) => {
+  const zones = v.kids?.filter((k) => k.kind === 'az' && k.cells) ?? [];
+  return v.kind === 'vpc' && zones.length > 1 && !stacked(zones).length && [...doc.items.values()].some((i) => i.tile && !isIn(i, v));
+});
 
 /** Zones side by side are drawn equally wide, so a column with nothing in it, there to make one as wide as the other, is not needed and would push what is in it off centre. */
 function trim(doc, leaves) {
@@ -208,6 +225,8 @@ function place(doc, extra, widen = new Map()) {
       memo.set(key, (side === 'r1' ? b.head : side === 'r2' && b.foot ? 32 : PAD) + (b.parent || b.type !== 'group' || side[0] === 'r' ? 0 : lanes) + Math.max(0, ...inner.map((o) => reach(o, side))));
       // Groups side by side in one parent start and end level.
       if (side[0] === 'r' && !lies(b)) for (const o of boxes) if (o !== b && o.parent === b.parent && !lies(o) && o.cells[side] === b.cells[side]) memo.set(key, Math.max(memo.get(key), reach(o, side)));
+      // So do zones one above the other, left and right.
+      if (side[0] === 'c' && b.kind === 'az' && b.parent) { const bands = stacked(b.parent.kids.filter((k) => k.kind === 'az')); if (bands.includes(b)) for (const o of bands) if (o !== b) memo.set(key, Math.max(memo.get(key), reach(o, side))); }
     }
     return memo.get(key);
   };
@@ -242,6 +261,8 @@ function place(doc, extra, widen = new Map()) {
     const over = leaves.concat(boxes).filter((l) => l.type === 'card' && !isIn(l, b) && !isIn(b, l) && l.cells.c1 === c && l.cells.r1 < b.cells.r1 && l.cells.r2 >= b.cells.r1);
     return Math.max(passes ? b.titleW + 56 - reach(b, 'c1') : 0, ...over.map((l) => b.titleW + 56 - reach(b, 'c1') + (l.box ? reach(l, 'c1') : 0) + Math.max(24, (l.w ?? 0) / 2, ...leaves.filter((o) => o.cells.c1 === c && o.cells.c2 === c).map((o) => o.w / 2))));
   }));
+  // Between zones one above the other a line can run straight to what covers them all, such as a load balancer.
+  const seams = new Set(boxes.flatMap((b) => stacked(b.kids.filter((k) => k.kind === 'az')).slice(0, -1).map((z) => z.cells.r2)));
   let cols, rows;
   const nudge = new Map();
   // An outline across the zones needs the same room on both sides of the icons it goes round, or they are off centre.
@@ -288,7 +309,7 @@ function place(doc, extra, widen = new Map()) {
   rows = track('r1', 'r2', (r) => {
     const here = leaves.filter((l) => l.cells.r1 === r && l.cells.r2 === r);
     return [up(Math.max(24, ...here.map((l) => l.above))), up(Math.max(24, deepen.get(r) ?? 0, ...here.map((l) => l.below)))];
-  }, (a, b, borders) => Math.max(borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + (extra.get(`r${a}`) ?? 0));
+  }, (a, b, borders) => Math.max(seams.has(a) ? 48 : borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + (extra.get(`r${a}`) ?? 0));
     const short = leaves.filter((l) => l.rows && l.cells.r1 < l.cells.r2).map((l) => [l, l.above + l.below - rows.get(l.cells.r2).hi + rows.get(l.cells.r1).lo]).filter(([, d]) => d > 0);
     if (!short.length) break;
     for (const [l, d] of short) { const t = rows.get(l.cells.r2); deepen.set(l.cells.r2, Math.max(deepen.get(l.cells.r2) ?? 0, t.hi - t.axis + d)); }
@@ -296,10 +317,16 @@ function place(doc, extra, widen = new Map()) {
 
   // The middle of an even number of columns is between the two in the middle, however wide each is.
   const middle = ({ c1, c2 }) => { const own = [...cols.keys()].filter((c) => c >= c1 && c <= c2), h = own.length / 2; return up(h % 1 ? cols.get(own[h - 0.5]).axis : (cols.get(own[h - 1]).hi + cols.get(own[h]).lo) / 2); };
+  const level = (r1, r2) => {
+    const r = (r1 + r2 - 1) / 2;
+    if (!seams.has(r)) return up((rows.get(r1).axis + rows.get(r2).axis) / 2);
+    const next = [...rows.keys()].find((k) => k > r), edge = (side, at) => Math.max(...boxes.filter((b) => b.kind === 'az' && b.cells[side] === at).map((b) => reach(b, side)));
+    return up((rows.get(r).hi + edge('r2', r) + rows.get(next).lo - edge('r1', next)) / 2);
+  };
   for (const l of leaves) {
     const { c1, c2, r1, r2 } = l.cells, { axis, hi } = cols.get(c1), [x0, x1] = [2 * axis - hi, cols.get(c2).hi];
     l.cx = c1 === c2 ? cols.get(c1).axis : l.type === 'card' ? (x0 + x1) / 2 : middle(l.cells);
-    l.cy = r1 === r2 ? rows.get(r1).axis : up((rows.get(r1).axis + rows.get(r2).axis) / 2);
+    l.cy = r1 === r2 ? rows.get(r1).axis : level(r1, r2);
     if (l.type === 'card') {
       const w = c1 === c2 ? Math.max(...leaves.filter((o) => o.type === 'card' && o.cells.c1 === c1 && o.cells.c2 === c1).map((o) => o.w)) : x1 - x0;
       l.rect = { x0: l.cx - w / 2, x1: l.cx + w / 2, y0: r1 === r2 ? l.cy - l.above : rows.get(r1).lo, y1: r1 === r2 ? l.cy + l.below : rows.get(r2).hi };
@@ -597,11 +624,13 @@ export function svg(doc, laid, iconOf, mainColor) {
   const text = (cls, x, y, t, more = '') => out.push(`  <text class="${cls}" x="${x}" y="${y}"${more}>${esc(t)}</text>`);
   const rect = (b, cls, fill, stroke, dash) => out.push(`  <rect${cls ? ` class="${cls}"${cls === 'card' ? ' rx="6"' : cls === 'tag' ? ' rx="8"' : ''}` : ''} x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="${fill}" stroke="${stroke}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
 
+  const tint = (hex) => `#${[1, 3, 5].map((k) => Math.round(255 - (255 - parseInt(hex.slice(k, k + 2), 16)) * 0.07).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+
   const depth = (b) => (b.parent ? depth(b.parent) + 1 : 0);
   const rank = (b) => (b.type === 'card' ? 2 : b.over ? 1 : b.out ? -1 : 0); // zones that reach out of a VPC go under its corner icon
   const order = boxes.toSorted((a, b) => rank(a) - rank(b) || depth(a) - depth(b));
   for (const b of order) {
-    let [icon, stroke, dash, fill] = b.type === 'card' ? [b.icon && iconOf(b), b.icon ? mainColor(iconOf(b)) : '#7D8998', null, '#FFFFFF'] : GROUPS[b.kind];
+    let [icon, stroke, dash, fill] = b.type === 'card' ? [b.icon && iconOf(b), b.icon ? mainColor(iconOf(b)) : '#7D8998', null, b.icon ? tint(mainColor(iconOf(b))) : '#FFFFFF'] : GROUPS[b.kind];
     if (b.over && b.kind === 'group') {
       const inside = leaves.find((l) => l.icon && l.cells.r1 === b.cells.r1 && l.cells.c1 >= b.cells.c1 && l.cells.c2 <= b.cells.c2), tile = inside && mainColor(iconOf(inside));
       [stroke, dash] = [tile ?? stroke, '4 3'];
@@ -621,7 +650,6 @@ export function svg(doc, laid, iconOf, mainColor) {
     const tx = at.side === 'middle' ? b.axisX : at.side === 'end' ? at.x1 - pad : at.x0 + pad;
     b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : b.two ? 14 : 21) + LINE * k, l, `${at.side === 'start' ? '' : ` text-anchor="${at.side}"`} fill="${k ? MUTED : ink}"`));
   }
-  const tint = (hex) => `#${[1, 3, 5].map((k) => Math.round(255 - (255 - parseInt(hex.slice(k, k + 2), 16)) * 0.07).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
   for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.sideways && !c.tile ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.tile ? '#A5AFBC' : c.icon ? mainColor(iconOf(c)) : '#7D8998'));
   // A gateway on a border hides it.
   for (const n of leaves.filter((l) => l.beside)) out.push(`  <rect x="${n.cx - 28}" y="${n.cy - 20}" width="56" height="8" fill="#FFFFFF"/>`);
@@ -728,6 +756,7 @@ async function main(args) {
     const end = [e.from, e.to].map((id) => doc.items.get(id)).find((i) => single(i) && /\b(writer|reader|replica|primary)\b/i.test(i.lines.join(' ')) && [...doc.items.values()].some((g) => g.over && g.cells.r1 === i.cells.r1 && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2));
     if (end) console.log(`line ${e.line}: does the source say this one uses "${end.lines[0]}"? If not, end the line at the outline round the cluster.`);
   }
+  if (abreast(doc)) console.log('the zones stand side by side, so lines from the rest of the system go up, over and down: put one zone above the other (reference/zones.md)');
   const alone = idle(doc);
   if (alone.length && doc.edges.length) console.log(`no line reaches ${alone.map((i) => i.id).join(', ')}: draw what uses it, or name it in a note and take it out`);
   if (laid.tight.length) console.log(`tight: ${laid.tight.map((e) => `the label of ${e.from} to ${e.to}`).join(', ')}`);
