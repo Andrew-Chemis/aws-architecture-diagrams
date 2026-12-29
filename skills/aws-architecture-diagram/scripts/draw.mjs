@@ -42,7 +42,8 @@ export function read(text) {
     if (a === 'flow') { doc.flows.push(flow(bare, strings)); return; }
     if (['->', '<->', '<-'].includes(b)) {
       const [from, to] = b === '<-' ? [c, a] : [a, c];
-      doc.edges.push({ from, to, both: b === '<->', flow: bare[3], lines: strings, line: i + 1 });
+      const no = bare.slice(3).find((w) => /^(\d{1,2}|[A-Z])$/.test(w));
+      doc.edges.push({ from, to, both: b === '<->', flow: bare.slice(3).find((w) => w !== no), no, lines: no && !strings.length ? [''] : strings, line: i + 1 });
       return;
     }
     if (!b) return fail(`cannot read "${line.trim()}"`);
@@ -61,7 +62,7 @@ export function read(text) {
     if (bare.at(-1) === '}') item.box = true;
     if (item.type === 'group') item.box = true;
     // An address range goes under the name, which keeps the title narrow enough for a line to come down beside it.
-    const range = ['vpc', 'public', 'private'].includes(kind) && item.lines.length === 1 && item.lines[0].match(/^(.+?) (\d+\.\d+\.\d+\.\d+\/\d+)$/);
+    const range = ['vpc', 'public', 'private'].includes(kind) && item.lines.length === 1 && item.lines[0].match(/^(.+?),? (\d+\.\d+\.[\d./, -]+)$/);
     if (range) item.lines = range.slice(1);
     if (!item.lines.length) item.lines = ['node', 'row'].includes(item.type) ? [a] : [];
   });
@@ -150,7 +151,9 @@ function trim(doc, leaves) {
   if ([...cut.values()].every((c) => has(c.c1) && has(c.c2))) for (const [b, c] of cut) b.cells = c;
 }
 
-const NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
+/** How wide the label of a line is, with the number of its step in front. */
+const text = (e) => (e.no ? BADGE : 0) + Math.max(0, ...e.lines.map((l) => wide(l, SUB)));
+const BADGE = 20, NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
 const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false; };
 
 /** Pixel places for everything: columns and rows as wide as what is in them, with room for the borders and labels between them. */
@@ -224,7 +227,6 @@ function place(doc, extra, widen = new Map()) {
   };
   // The label of a line from one outline to the next has only the space between the zones: a word to a line.
   for (const e of doc.edges) if ([e.from, e.to].every((id) => doc.items.get(id).aisle)) e.lines = e.lines.flatMap((l) => l.split(' '));
-  const text = (e) => Math.max(0, ...e.lines.map((l) => wide(l, SUB)));
   const between = (e, hi, lo, a, b) => { const [p, q] = [doc.items.get(e.from).cells, doc.items.get(e.to).cells]; return (p[hi] === a && q[lo] === b) || (q[hi] === a && p[lo] === b); };
   const same = (e, lo, hi) => { const [p, q] = [doc.items.get(e.from).cells, doc.items.get(e.to).cells]; return p[lo] <= q[hi] && q[lo] <= p[hi]; };
   const across = (e, a, b) => between(e, 'c2', 'c1', a, b) && same(e, 'r1', 'r2'), down = (e, a, b) => between(e, 'r2', 'r1', a, b) && same(e, 'c1', 'c2');
@@ -355,7 +357,7 @@ function measure(l, edges) {
   l.slots = {};
   for (const side of ['above', 'below']) {
     const own = ends.filter(([e]) => (side === 'above' ? e.up === l.id : e.down === l.id)).map(([e]) => e).sort((a, b) => (b.from === l.id) - (a.from === l.id));
-    l.slots[side] = own.map((e) => [e, Math.max(16, ...e.lines.map((t) => wide(t, SUB) + 18))]);
+    l.slots[side] = own.map((e) => [e, Math.max(16, text(e) + 18)]);
   }
   const taken = Object.values(l.slots).map((own) => own.reduce((n, [, w]) => n + w, own.length ? 16 : 0));
   l.w = up(Math.max(...l.lines.map((_, k) => said(l, k) + 24 + (l.icon ? 32 : 0)), ...l.rows.flatMap((q) => q.lines.slice(0, 2).map((_, k) => said(q, k) + 12 + 32 + 8 + 16)), ...taken), 16);
@@ -459,7 +461,7 @@ function attempt(doc, extra) {
   fork(edges, paths);
   const lost = edges.filter((_, k) => !paths[k]);
   const drawn = edges.map((e, k) => ({ ...e, pts: paths[k] })).filter((e) => e.pts);
-  const labelled = drawn.filter((e) => e.lines.length).map((e) => Object.assign(e, { w: Math.max(...e.lines.map((l) => wide(l, SUB))) + 2, h: e.lines.length * 14 - 2 }));
+  const labelled = drawn.filter((e) => e.lines.length).map((e) => Object.assign(e, { w: text(e) + 2, h: Math.max(e.no ? 16 : 0, e.lines.length * 14 - 2) }));
   const spots = placeLabels(labelled, {
     busy: [...leaves.flatMap((l) => (l.type === 'card' ? [l.rect] : [iconBox(l), textBox(l)])), ...titles], lines: drawn.map((e) => e.pts), borders: boxes.map((b) => b.rect),
   });
@@ -542,6 +544,13 @@ export function svg(doc, laid, iconOf, mainColor) {
   for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${esc(`${e.from} -> ${e.to}`)}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a-f${doc.flows.indexOf(e.style)})"` : ''}/>`);
   for (const e of drawn.filter((q) => q.spot)) {
     const { box: b, anchor } = e.spot, lx = anchor === 'middle' ? (b.x0 + b.x1) / 2 : anchor === 'end' ? b.x1 : b.x0;
+    if (e.no) {
+      const cy = b.y0 + (e.lines.length > 1 ? 6 : 8);
+      out.push(`  <circle cx="${b.x0 + 8}" cy="${cy}" r="8" fill="${e.style.color}"/>`);
+      text('elabel step', b.x0 + 8, cy + 4, e.no, ' fill="#FFFFFF"');
+      e.lines.forEach((l, k) => { if (l) text('elabel from', b.x0 + BADGE, cy + 4 + 14 * k, l, ` fill="${e.style.color}"`); });
+      continue;
+    }
     e.lines.forEach((l, k) => text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, b.y0 + 10 + 14 * k, l, ` fill="${e.head && !k ? MUTED : e.style.color}"`));
   }
   for (const l of leaves.filter((n) => n.rows)) {
@@ -574,7 +583,7 @@ export function svg(doc, laid, iconOf, mainColor) {
   }
   const red = boxes.some((b) => b.aisle && b.lines.some((l) => l.startsWith('sg:'))) ? ['Red names are security groups.'] : [];
   return page({ ...doc, notes: [...red, ...doc.notes] }, { right, bottom, out,
-    says: drawn.map((e) => `${e.a.lines[0] ?? e.from} to ${e.b.lines[0] ?? e.to}${e.lines.length ? ` (${e.lines.join(' ')})` : ''}`).join('; '),
+    says: drawn.map((e) => `${e.a.lines[0] ?? e.from} to ${e.b.lines[0] ?? e.to}${e.lines.join('') ? ` (${e.lines.join(' ')})` : ''}`).join('; '),
     lines: legend(doc.flows, (f) => drawn.some((e) => e.style.id === f.id)) });
 }
 

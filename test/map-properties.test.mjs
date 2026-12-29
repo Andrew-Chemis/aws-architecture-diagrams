@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { idle, lay, read, svg } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
 import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { placeLabels } from '../skills/aws-architecture-diagram/scripts/route.mjs';
 import { eachOf, random } from './stand-ins.mjs';
 
 /** People, then services in columns, some in a part of the system, each reached from the column before it. */
@@ -13,7 +14,7 @@ function map(seed) {
   columns.forEach((n, c) => {
     const own = Array.from({ length: n }, (_, r) => `s${c}_${r} ${pick('lambda', 's3', 'dynamodb', 'alb', 'nat')} "${pick('Orders', 'assets-<env>', 'UpdateSearchCluster', 'q')}" ${says()} @${c + 1},${r + 1}`);
     things.push(...(next() < 0.3 ? [`g${c} group "Part ${c}" {`, ...own, '}'] : own));
-    for (let r = 0; r < n; r++) lines.push(`${c ? `s${c - 1}_${Math.min(r, columns[c - 1] - 1)}` : 'users'} -> s${c}_${r} ${pick('call', 'event')} ${pick('', '"HTTPS :443"', '"writes"')}`);
+    for (let r = 0; r < n; r++) lines.push(`${c ? `s${c - 1}_${Math.min(r, columns[c - 1] - 1)}` : 'users'} -> s${c}_${r} ${pick('call', 'event')} ${pick('', '', lines.length + 1)} ${pick('', '"HTTPS :443"', '"writes"')}`);
   });
   return `title "Map"\nflow call blue "Call"\nflow event purple dashed "Event"\nusers users "Customers" "in a browser" @0,1\naws cloud "AWS Cloud" {\n${things.join('\n')}\n}\n${lines.join('\n')}`;
 }
@@ -49,3 +50,27 @@ test('a line starts and ends 8px off a tile, going straight out from it', () => 
     assert.ok(side.some(([at, out]) => at && out), `${a.id} to ${b.id}: ${pts}`);
   }
 }));
+
+test('the number of a step stands in a circle right before the words of its line, and on a line without words alone', () => {
+  const { doc, errors } = read('flow a blue "A"\nx lambda "X" @1,1\ny lambda "Y" @2,1\nz s3 "Z" @2,2\nx -> y a 1 "GET /orders" "twice"\nx -> z a B');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(doc.edges.map((e) => [e.flow, e.no]), [['a', '1'], ['a', 'B']]);
+  const src = svg(doc, lay(doc), (i) => `Arch_${i.icon}_48`, () => '#ED7100');
+  assert.deepEqual(lint(parse(src)).problems, []);
+  const at = (what) => src.match(what).slice(1).map(Number), [cx, cy] = at(/<circle cx="([\d.]+)" cy="([\d.]+)"/), [x, y] = at(/x="([\d.]+)" y="([\d.]+)"[^>]*>GET \/orders</);
+  assert.ok(x - cx === 12 && y - cy === 4, `${cx},${cy} ${x},${y}`);
+  assert.equal(src.match(/<circle/g).length, 2);
+});
+
+test('a label keeps away from other lines where it can', () => {
+  // Between two upright lines 24px apart there is room on the far side only.
+  const lines = [[[100, 0], [100, 200]], [[124, 0], [124, 200]]], [spot] = placeLabels([{ w: 14, h: 12, pts: lines[0] }], { busy: [], lines, borders: [] });
+  assert.ok(spot.box.x1 < 100);
+});
+
+test('the address ranges of several subnets go under their name', () => {
+  const lines = (name) => read(`p private "${name}" {\n  a lambda "A" @1,1\n}`).doc.items.get('p').lines;
+  assert.deepEqual(lines('3 web subnets, 10.0.0.0/22, 10.0.4.0/22'), ['3 web subnets', '10.0.0.0/22, 10.0.4.0/22']);
+  assert.deepEqual(lines('3 data subnets, 10.0.100-102.0/24')[1], '10.0.100-102.0/24');
+  assert.deepEqual(lines('App 10.0.0.0/24'), ['App', '10.0.0.0/24']);
+});

@@ -44,9 +44,9 @@ export function route({ width, height, edges, solid, foreign, borders }) {
       for (let x = Math.max(0, Math.ceil((b.x0 - pad) / STEP)); x <= Math.min(W - 1, Math.floor((b.x1 + pad) / STEP)); x++) fn(y * W + x);
   };
   const hug = [new Uint8Array(N), new Uint8Array(N)]; // by axis of travel: 0 along x, 1 along y
-  for (const b of borders) {
-    for (const x of [b.x0, b.x1]) cells({ x0: x, x1: x, y0: b.y0, y1: b.y1 }, (c) => { hug[1][c] = 1; }, 7);
-    for (const y of [b.y0, b.y1]) cells({ x0: b.x0, x1: b.x1, y0: y, y1: y }, (c) => { hug[0][c] = 1; }, 7);
+  for (const [pad, near] of [[15, 1], [7, ALONG]]) for (const b of borders) {
+    for (const x of [b.x0, b.x1]) cells({ x0: x, x1: x, y0: b.y0, y1: b.y1 }, (c) => { hug[1][c] = near; }, pad);
+    for (const y of [b.y0, b.y1]) cells({ x0: b.x0, x1: b.x1, y0: y, y1: y }, (c) => { hug[0][c] = near; }, pad);
   }
   const maps = edges.map((e) => {
     const block = new Uint8Array(N), slow = new Uint8Array(N);
@@ -67,7 +67,7 @@ export function route({ width, height, edges, solid, foreign, borders }) {
     const cost = (c, d) => {
       const axis = d & 1;
       if (block[c] || used.turn[c] || used.near[axis][c]) return Infinity;
-      return 1 + (used.on[1 - axis][c] ? CROSS : 0) + (slow[c] ? FOREIGN : 0) + (hug[axis][c] ? ALONG : 0);
+      return 1 + (used.on[1 - axis][c] ? CROSS : 0) + (slow[c] ? FOREIGN : 0) + hug[axis][c];
     };
     for (const s of sources) {
       const c = (s.y / STEP) * W + s.x / STEP, g = cost(c, s.dir) + s.cost;
@@ -142,7 +142,7 @@ const corners = (pts) => pts.filter((p, i) => !i || i === pts.length - 1 || (pts
  */
 export function placeLabels(labels, { busy, lines, borders }) {
   const taken = [...busy];
-  const pieces = strips(lines);
+  const pieces = strips(lines), others = new Map(labels.map((l) => [l, strips(lines.filter((o) => o !== l.pts))]));
   const edgesOf = borders.flatMap(frame);
   const order = labels.map((l, i) => [l, i]).sort(([a], [b]) => reach(a.pts) - reach(b.pts));
   const out = [];
@@ -156,8 +156,9 @@ export function placeLabels(labels, { busy, lines, borders }) {
         for (const side of [0, 1]) {
           const x0 = level ? at : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (side ? p[1] + 5 : p[1] - 5 - l.h) : at;
           const b = { x0, y0, x1: x0 + l.w, y1: y0 + l.h };
-          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + pieces.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4;
-          const cost = hits * 100 + side * 12 + off / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
+          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + pieces.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
+          // Right beside another line it reads as that one's.
+          const cost = hits * 100 + others.get(l).filter((t) => meets(b, t, 10)).length * 25 + side * 12 + off / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
           if (!best || cost < best.cost) best = { cost, hits, box: b, anchor: level ? 'middle' : side ? 'end' : 'start' };
         }
     });

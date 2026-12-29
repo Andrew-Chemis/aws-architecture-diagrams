@@ -86,6 +86,7 @@ ${lines.map(marker).join('\n')}
       .sub { font-size: 11px; fill: ${MUTED}; text-anchor: middle; }
       .elabel { font-size: 11px; text-anchor: middle; }
       .strong { font-weight: 700; }
+      .step { font-weight: 700; }
       .from { text-anchor: start; }
       .to { text-anchor: end; }
       .guard { fill: #C7162B; }
