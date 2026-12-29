@@ -93,8 +93,9 @@ export function parseYaml(text) {
         }
       }
       if (s[i] === '"' || s[i] === "'") {
-        let e; while ((e = quoteEnd(s, i)) < 0) { if (at >= lines.length) fail('an unclosed quote'); s += `\n${lines[at++].raw}`; }
-        s = s.slice(0, e + 1) + uncomment(s.slice(e + 1));
+        let e, grew = false;
+        while ((e = quoteEnd(s, i)) < 0) { if (at >= lines.length) fail('an unclosed quote'); s += `\n${lines[at++].raw}`; grew = true; }
+        if (grew) s = s.slice(0, e + 1) + uncomment(s.slice(e + 1)); // the added lines still hold their comments
         const v = folded(s.slice(i, e + 1)); i = e + 1; return v;
       }
       if (/[&*]/.test(s[i])) fail('anchors and aliases are not read');
@@ -109,8 +110,8 @@ export function parseYaml(text) {
 
   // A | or > scalar; its lines are the ones indented past `parent`.
   function block(head, parent) {
-    const [, style, a, b] = head.match(/^([|>])(?:([-+])?(\d)?|(?:\d)?[-+]?)$/) || fail(`cannot read ${head}`);
-    const chomp = a || head.match(/[-+]/)?.[0], given = b || head.match(/\d/)?.[0];
+    if (!/^[|>](?:[-+]?\d?|\d[-+]?)$/.test(head)) fail(`cannot read ${head}`);
+    const style = head[0], chomp = head.match(/[-+]/)?.[0], given = head.match(/\d/)?.[0];
     let indent = given ? parent + Number(given) : -1;
     const out = [];
     for (; at < lines.length; at++) {

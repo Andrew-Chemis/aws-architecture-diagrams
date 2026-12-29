@@ -48,7 +48,12 @@ function read(file) {
 }
 
 // Names and types come from the template, which may be someone else's: one line, no control characters, no account number.
-export const clean = (s) => String(s).replace(/\p{Cc}+/gu, ' ').replace(/\b\d{12}\b/g, '(account)').slice(0, 120);
+const clean = (s) => String(s).replace(/\p{Cc}+/gu, ' ').replace(/\b\d{12}\b/g, '(account)').slice(0, 120);
+
+// Reasons that make two nodes likely to be connected, without showing that one calls the other.
+const ENVIRONMENT = 'environment', MAY_CONNECT = 'may connect';
+/** Whether a connection's reasons show that it is there, rather than only allow it. */
+export const isFirm = (why) => [...why].some((w) => w !== ENVIRONMENT && !w.startsWith(MAY_CONNECT));
 
 /** The templates as one system: every resource, which ones a diagram draws, and the connections between those. */
 export function readSystem(inputs) {
@@ -117,10 +122,10 @@ export function readSystem(inputs) {
   for (const [k, { t, p }] of ofType('AWS::CloudFront::Distribution')) { link([k], at(t, p.DistributionConfig?.Origins), 'origin'); link(at(t, p.DistributionConfig?.WebACLId), [k], 'protects'); }
   for (const [, { t, p }] of ofType('AWS::WAFv2::WebACLAssociation')) link(at(t, p.WebACLArn), at(t, p.ResourceArn), 'protects');
   for (const [k, { t, p }] of ofType('AWS::StepFunctions::StateMachine')) link([k], at(t, [p.DefinitionString, p.DefinitionSubstitutions]), 'runs');
-  for (const [k, { t, p }] of ofType('AWS::Lambda::Function', 'AWS::Serverless::Function')) { link([k], at(t, p.Environment), 'environment'); link([k], at(t, p.DeadLetterConfig), 'dead letter'); }
+  for (const [k, { t, p }] of ofType('AWS::Lambda::Function', 'AWS::Serverless::Function')) { link([k], at(t, p.Environment), ENVIRONMENT); link([k], at(t, p.DeadLetterConfig), 'dead letter'); }
   for (const [k, { t, p }] of ofType('AWS::SQS::Queue')) link([k], at(t, p.RedrivePolicy), 'dead letter');
   for (const [k, { t, p }] of ofType('AWS::ECS::Service')) {
-    for (const task of taskDefs(t, p)) link([k], at(task.t, task.p.ContainerDefinitions), 'environment');
+    for (const task of taskDefs(t, p)) link([k], at(task.t, task.p.ContainerDefinitions), ENVIRONMENT);
     for (const target of refs(t, p.LoadBalancers)) for (const [, l] of ofType('AWS::ElasticLoadBalancingV2::Listener', 'AWS::ElasticLoadBalancingV2::ListenerRule')) {
       if (!refs(l.t, [l.p.DefaultActions, l.p.Actions]).has(target)) continue;
       const listeners = l.type.endsWith('Rule') ? [...refs(l.t, l.p.ListenerArn)].map((x) => all.get(x)) : [l];
@@ -173,19 +178,20 @@ export function readSystem(inputs) {
     for (const from of refs(t, rule.SourceSecurityGroupId))
       for (const to of into) {
         const port = [rule.FromPort, rule.ToPort].every((x) => typeof x === 'number') ? ` on ${rule.FromPort === rule.ToPort ? rule.FromPort : `${rule.FromPort}-${rule.ToPort}`}` : '';
-        link(members.get(from) || [], members.get(to) || [], `may connect${port}`);
+        link(members.get(from) || [], members.get(to) || [], `${MAY_CONNECT}${port}`);
       }
 
   // One resource naming two nodes, or a node naming another, with no connection read from it: said, not dropped.
   const joined = (a, b) => edges.has(`${a}\0\0${b}`) || edges.has(`${b}\0\0${a}`);
   const unread = new Map();
+  const pairsOf = (list) => list.flatMap((a, i) => list.slice(i + 1).map((b) => [a, b]));
   for (const [k, { t, type, p }] of all) {
     if (/^AWS::(IAM|EC2::SecurityGroup|CloudWatch|Logs|KMS)/.test(type) || HELPER.test(all.get(k).id)) continue;
-    const named = [...new Set([...(isNode(k) ? [k] : []), ...at(t, p)])].filter(isNode);
-    for (const [i, a] of named.entries()) for (const b of isNode(k) ? (i ? [] : named.slice(1)) : named.slice(i + 1))
-      if (a !== b && !joined(a, b)) unread.set([a, b].sort().join('\0\0'), [a, b, type]);
+    const named = [...at(t, p)].filter((x) => x !== k && isNode(x));
+    for (const [a, b] of isNode(k) ? named.map((x) => [k, x]) : pairsOf(named))
+      if (!joined(a, b)) unread.set([a, b].sort().join('\0\0'), [a, b, type]);
   }
-  return { templates, all, refs, label, isNode, edges, members, unread: [...unread.values()] };
+  return { templates, all, refs, label, isNode, edges, joined, members, unread: [...unread.values()] };
 }
 
 function print(inputs) {
@@ -205,10 +211,12 @@ function print(inputs) {
     const zone = (r) => { const z = r.p.AvailabilityZone; return typeof z === 'string' ? clean(z) : z?.['Fn::Select'] ? `AZ ${Number(z['Fn::Select'][0]) + 1}` : 'AZ not stated'; };
     // Public means a default route to an internet gateway; without route tables in the template, the subnet's own setting.
     const open = new Set(), routed = new Set();
+    const toInternet = new Set(mine.filter(([, r]) => r.type === 'AWS::EC2::Route' && [...refs(t, r.p.GatewayId)].some((g) => all.get(g).type === 'AWS::EC2::InternetGateway'))
+      .flatMap(([, r]) => [...refs(t, r.p.RouteTableId)]));
     for (const [, { p }] of mine.filter(([, r]) => r.type === 'AWS::EC2::SubnetRouteTableAssociation'))
       for (const s of refs(t, p.SubnetId)) for (const table of refs(t, p.RouteTableId)) {
         routed.add(s);
-        if (mine.some(([, r]) => r.type === 'AWS::EC2::Route' && refs(t, r.p.RouteTableId).has(table) && [...refs(t, r.p.GatewayId)].some((g) => all.get(g).type === 'AWS::EC2::InternetGateway'))) open.add(s);
+        if (toInternet.has(table)) open.add(s);
       }
     for (const [z, list] of group(subnets, ([, r]) => `${vpcs.length > 1 ? `${[...refs(t, r.p.VpcId)].map(label).join() || 'VPC not stated'}, ` : ''}${zone(r)}`))
       console.log(`  ${z}: ${list.map(([k, r]) => `${label(k)} (${(routed.has(k) ? open.has(k) : r.p.MapPublicIpOnLaunch === true) ? 'public' : 'private'})`).join(', ')}`);

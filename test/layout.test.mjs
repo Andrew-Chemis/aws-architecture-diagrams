@@ -1,0 +1,35 @@
+// The layout rules on plain shapes, with no SVG: what a check for another format has to reproduce.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { box, layout, segment } from '../skills/aws-architecture-diagram/scripts/layout.mjs';
+
+const icon = (what, x, y) => ({ what, box: box(x, y, 48, 48) });
+const group = (what, x, y, w, h) => ({ what, box: box(x, y, w, h) });
+const edge = (what, ...pts) => ({ what, pts, segs: pts.slice(1).map((q, k) => segment(pts[k], q)) });
+const check = (shapes) => layout({ icons: [], groups: [], labels: [], edges: [], masks: [], dots: [], page: box(0, 0, 960, 640), paper: '#FFFFFF', ...shapes });
+
+test('two connected icons in one group have no fault', () => {
+  const seen = check({
+    icons: [icon('A', 120, 120), icon('B', 320, 120)], groups: [group('VPC', 80, 80, 400, 200)],
+    edges: [edge('A to B', [172, 144], [316, 144])],
+  });
+  assert.deepEqual(seen, { problems: [], notes: [] });
+});
+
+test('one icon stacked on another is a problem', () => {
+  assert.deepEqual(check({ icons: [icon('A', 120, 120), icon('B', 120, 120)] }).problems, ['A overlaps B at 120,120']);
+});
+
+test('groups that partly overlap, and an icon across a border, are problems', () => {
+  assert.deepEqual(check({ groups: [group('one', 80, 80, 200, 200), group('two', 200, 200, 200, 200)] }).problems,
+    ['one and two overlap; nest one in the other or separate them']);
+  assert.deepEqual(check({ icons: [icon('A', 60, 120)], groups: [group('VPC', 80, 80, 200, 200)] }).problems, ['A crosses the border of VPC']);
+});
+
+test('an edge through an icon is a problem, and a crossing is a note', () => {
+  const icons = [icon('A', 120, 120), icon('B', 320, 120), icon('C', 520, 120)];
+  assert.deepEqual(check({ icons, edges: [edge('A to C', [172, 144], [516, 144])] }).problems, ['A to C passes through B']);
+  const four = [icon('A', 120, 200), icon('B', 520, 200), icon('C', 320, 40), icon('D', 320, 400)];
+  const seen = check({ icons: four, edges: [edge('A to B', [172, 224], [516, 224]), edge('C to D', [344, 92], [344, 396])] });
+  assert.deepEqual(seen, { problems: [], notes: ['A to B crosses C to D'] });
+});

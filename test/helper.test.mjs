@@ -297,3 +297,12 @@ test('fetch unpacks AWS_ICONS_ZIP over an older copy, and a failed unzip leaves 
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+
+test('an attribute holding a ">" does not hide an icon from embed', () => {
+  const file = path.join(tmp, 'angle.src.svg'), built = path.join(tmp, 'angle.svg');
+  fs.writeFileSync(file, source.replace('<aws-icon name="Arch_AWS-Lambda_48"', '<aws-icon from="A > B" name="Arch_AWS-Lambda_48"'));
+  const r = cli('embed', file, built);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /3 icons embedded/);
+  assert.ok(!fs.readFileSync(built, 'utf8').includes('<aws-icon'));
+});

@@ -53,6 +53,7 @@ Three things live here:
 | --- | --- |
 | `skills/aws-architecture-diagram/SKILL.md` | The skill: how to turn a description, a CDK app or a CloudFormation template into a readable diagram, drawn as a hand-placed SVG. |
 | `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, lints a diagram source, embeds the icons in an SVG (light or dark), renders a PNG and converts a diagram to an editable draw.io file. |
+| `skills/aws-architecture-diagram/scripts/layout.mjs` | The layout rules the lint applies (overlaps, edges through icons, groups that don't nest), on plain shapes with no SVG in them. |
 | `skills/aws-architecture-diagram/scripts/inventory.mjs` | Lists what a CloudFormation or SAM template (JSON or YAML) or a `cdk.out` folder deploys: services, subnets by Availability Zone, security group members, the connections it declares, and what it left out. |
 | `skills/aws-architecture-diagram/scripts/compare.mjs` | Checks a diagram source against its templates and fails when they disagree, or lists what changed between two versions of a source. |
 | `skills/aws-architecture-diagram/reference/` | Read only when needed: `complex.md` for VPC, multi-account and event-driven layouts, `lede.md` for Lede pages. |
