@@ -55,3 +55,7 @@ The last four rows came after that grading. In the fifth round (the first two of
 3.7 of five. On the network firewall, a card across both zones hid the endpoint that each zone has. In the sixth both averaged
 3.0, and the skill was 17% quicker and 8% cheaper. The faults found in both rounds are fixed since: things that exist once in each zone are drawn in each,
 lines with different labels no longer share a stem, and a service without an icon is a plain card instead of a refusal.
+
+Three more runs on the network firewall with those fixes drew every endpoint in its zone, in 48 seconds against 95. The same reviewers still put both
+pictures from Claude alone first: nothing joined the firewall to its endpoints, and two of the three paths did not end at the destination. The guide
+covers both now; no test has.

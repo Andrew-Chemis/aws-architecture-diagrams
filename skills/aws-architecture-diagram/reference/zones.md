@@ -42,8 +42,9 @@ web -> images request "GetObject"
 - **One in each zone:** what has its own address or endpoint there, and what the source puts in a zone: NAT gateways, firewall endpoints
   (`firewall-endpoint`), the interfaces of a transit gateway attachment or of a VPC endpoint (`eni`), instances with a fixed subnet. Each stands in its
   subnet (`e1 eni "Attachment" @3,4` in zone 1, `e2` in zone 2), with its own lines, and both lines of a step have the same number. The service they belong to, such as the
-  firewall with its policy, is a card across both beside the zones.
-- **A path that comes back** (inspection, a reply another way) starts at the icon it leaves, never at a subnet, and goes on to where it ends.
+  firewall with its policy, is a card across both beside the zones, with a line to each (`fw -> p1 setup "endpoint"`) in the flow for deploying, without a number.
+- **A path that comes back** (inspection, a reply another way) starts at the icon it leaves, never at a subnet. Every step is a line of its own, never `<->`, to the last one at the destination. Where
+  a request goes from one network to another, draw both, the source and the destination.
 - **Outbound** through a NAT gateway starts at the subnet, not at the service, and goes back to the left along the outer rows.
 - What is outside the VPC goes in the rows above, over what it works on, so its line drops straight down: the deploy stage above the service.
   A deploy that also shifts traffic has one line, to the service (`"blue/green," "shifts traffic"`): one to the load balancer would cross the bands.
