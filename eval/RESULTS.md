@@ -34,8 +34,8 @@ repository without knowing which was whose; they agreed on first place in nine o
 | `aws-cdk-changelogs-demo` | 80 / 74 | $0.66 / $0.70 | one each |
 | `dynamic-image-transformation-for-amazon-cloudfront` | 91 / 71 | $1.31 / $1.04 | skill |
 
-The reviewers judged the pictures, not whether they match the code. In the
-third round the average place was 2.8 without the skill and 3.1 with it, of five; in the fourth, on the changelogs repository, 2.5 and 3.3.
+The reviewers judged the pictures, not whether they match the code. For the image service each skill run drew two
+pictures, one for each stack, so there they ranked eight, six of them the skill's. In the third round the average place was 2.8 without the skill and 3.1 with it, of five; in the fourth, on the changelogs repository, 2.5 and 3.3.
 The best picture was often the skill's, and its three runs varied more.
 
 The fourth round (the last two rows) was slower because the script refused layouts that it should have drawn: on crowded maps its own labels
