@@ -4,10 +4,10 @@
 // The format is in SKILL.md.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { embed, drawio, fetchIcons, leaks, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
+import { aliases, drawio, embed, fetchIcons, leaks, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
 import { wide, ZONE_GAP } from './layout.mjs';
-import { meets, placeLabels, route } from './route.mjs';
-import { COLORS, esc, INK, MUTED, page, tokens as words, up } from './text.mjs';
+import { frame, meets, placeLabels, route, strips } from './route.mjs';
+import { COLORS, esc, flow, INK, legend, MUTED, OUTLINES, page, RED, tokens as words, up } from './text.mjs';
 import * as journey from './journey.mjs';
 import { rows as trafficRows } from './traffic.mjs';
 import * as vpc from './vpc.mjs';
@@ -24,8 +24,6 @@ const ACTORS = { user: 'Res_User_48_Light', developer: 'Res_User_48_Light', user
 
 // The names of zones and subnets take the colour of their box, darkened where it is too light to read.
 const TITLES = { az: '#007F80', public: '#56740D', private: '#007F80' };
-const OUTLINES = { '#ED7100': '#C45500', '#8C4FFF': MUTED, '#C925D1': '#B01CB8' }; // the outline of a group across zones: its service's colour, readable and unlike the VPC's
-const RED = '#C7162B';
 
 export function read(text) {
   const doc = { title: '', subtitle: '', notes: [], flows: [], items: new Map(), edges: [], ways: [] }, open = [], errors = [];
@@ -39,11 +37,7 @@ export function read(text) {
     if (a === 'title' || a === 'subtitle') { doc[a] = strings[0] ?? line.trim().slice(a.length + 1); return; }
     if (a === 'note') { doc.notes.push(strings[0] ?? line.trim().slice(5)); return; }
     if (a === 'way' && !strings.length) { doc.ways.push({ ids: bare.slice(1).filter((w) => w !== '->'), line: i + 1 }); return; }
-    if (a === 'flow') {
-      const color = bare.slice(2).find((w) => COLORS[w]) ?? 'ink';
-      doc.flows.push({ id: b, name: strings[0] ?? b, color: COLORS[color], dash: bare.includes('dashed') ? '6 4' : bare.includes('dotted') ? '2 4' : null });
-      return;
-    }
+    if (a === 'flow') { doc.flows.push(flow(bare, strings)); return; }
     if (['->', '<->', '<-'].includes(b)) {
       const [from, to] = b === '<-' ? [c, a] : [a, c];
       doc.edges.push({ from, to, both: b === '<->', flow: bare[3], lines: strings, line: i + 1 });
@@ -373,7 +367,6 @@ function slot(l, edge) {
   }
 }
 
-const frame = (b) => [{ ...b, x1: b.x0 }, { ...b, x0: b.x1 }, { ...b, y1: b.y0 }, { ...b, y0: b.y1 }];
 const iconBox = (n) => ({ x0: n.cx - 24, y0: n.cy - 24, x1: n.cx + 24, y1: n.cy + 24 });
 const textBox = (n) => (n.beside ? { x0: n.cx + n.nameX, y0: n.cy - 6, x1: n.cx + n.nameX + n.textW, y1: n.cy + 10 + LINE * (n.lines.length - 1) } : { x0: n.cx - n.textW / 2, y0: n.cy + 28, x1: n.cx + n.textW / 2, y1: n.cy + 44 + LINE * (n.lines.length - 1) });
 const cornered = (b) => (b.type === 'card' ? b.icon : GROUPS[b.kind][0]) && !b.over;
@@ -398,7 +391,7 @@ function ports(i, leaving, edge) {
   // A gateway on a border: what it sends goes down between the zones, and what comes to it comes from above or the side.
   if (i.beside) return (leaving ? [0, -16, 16] : []).map((o) => ({ x: i.cx + o, y: i.cy + 32, dir: 1, cost: o ? 3 : 0 })).concat(leaving ? [] : [{ x: i.cx, y: i.cy - 32, dir: 3, cost: 0 }, { x: i.cx - 32, y: i.cy, dir: 2, cost: 0 }, { x: i.cx + 32, y: i.cy + 16, dir: 0, cost: 3 }]);
   if (i.type === 'node') {
-    const low = i.beside ? i.cy + 32 : up((i.lines.length ? textBox(i).y1 : i.cy + 26) + 6);
+    const low = up((i.lines.length ? textBox(i).y1 : i.cy + 26) + 6);
     return [0, -16, 16].flatMap((o) => [
       { x: i.cx + 32, y: i.cy + o, dir: 0, cost: o ? 3 : 0 }, { x: i.cx - 32, y: i.cy + o, dir: 2, cost: o ? 3 : 0 },
       { x: i.cx + o, y: i.cy - 32, dir: 3, cost: o ? 3 : 0 }, { x: i.cx + o, y: low, dir: 1, cost: o ? 4 : 1 },
@@ -448,8 +441,8 @@ function attempt(doc, extra) {
     solid: (e) => [...things, ...firm.filter((b) => !b.aisle || (b !== e.a && b !== e.b)).map((b) => titleBox(b)), ...boxes.filter((b) => b === e.a || b === e.b || (b.type === 'card' && !holds(e, b))).map((b) => grow(b.rect, b === e.a || b === e.b ? 7 : 4))],
     foreign: (e) => [...titles, ...boxes.filter((b) => b.type !== 'card' && !holds(e, b) && !meets(body(e.a), b.rect) && !meets(body(e.b), b.rect)).map((b) => b.rect)],
   });
-    const strips = paths.filter(Boolean).flatMap((pts) => pts.slice(1).map((q, i) => ({ x0: Math.min(q[0], pts[i][0]), x1: Math.max(q[0], pts[i][0]), y0: Math.min(q[1], pts[i][1]), y1: Math.max(q[1], pts[i][1]) })));
-    const stuck = headed.filter((b) => !firm.includes(b) && titleBox(b, [...strips, ...things]).hidden);
+    const pieces = strips(paths.filter(Boolean));
+    const stuck = headed.filter((b) => !firm.includes(b) && titleBox(b, [...pieces, ...things]).hidden);
     titles = headed.map((b) => titleBox(b));
     if (!stuck.length) break;
     if (!round) { for (const b of stuck) b.title = null; firm = [...firm, ...stuck]; }
@@ -573,7 +566,7 @@ export function svg(doc, laid, iconOf, mainColor) {
   const red = boxes.some((b) => b.aisle && b.lines.some((l) => l.startsWith('sg:'))) ? ['Red names are security groups.'] : [];
   return page({ ...doc, notes: [...red, ...doc.notes] }, { right, bottom, out,
     says: drawn.map((e) => `${e.a.lines[0] ?? e.from} to ${e.b.lines[0] ?? e.to}${e.lines.length ? ` (${e.lines.join(' ')})` : ''}`).join('; '),
-    lines: doc.flows.map((f, i) => ({ cls: `f${i}`, color: f.color, dash: f.dash, name: drawn.some((e) => e.style.id === f.id) ? f.name : '' })) });
+    lines: legend(doc.flows, (f) => drawn.some((e) => e.style.id === f.id)) });
 }
 
 /** Icon names for the short words of a layout file, and the words that match nothing. */
@@ -599,9 +592,7 @@ async function main(args) {
   const { doc, errors } = (kind?.read ?? read)(written);
   await fetchIcons(false);
   const index = load();
-  let aliases = {};
-  try { ({ aliases } = JSON.parse(fs.readFileSync(new URL('../aws.pack.json', import.meta.url), 'utf8'))); } catch { /* the script works alone */ }
-  const found = icons(kind ? kind.pictured(doc) : doc.items.values(), index, aliases);
+  const found = icons(kind ? kind.pictured(doc) : doc.items.values(), index, aliases());
   errors.push(...found.errors);
   if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
   const iconOf = (i) => found.names.get(i), base = input.replace(/\.[^.\\/]+$/, ''), flags = { dark: args.includes('--dark'), allowIds: args.includes('--allow-ids') };

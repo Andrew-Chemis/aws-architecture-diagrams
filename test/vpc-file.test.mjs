@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { pictured, read, svg } from '../skills/aws-architecture-diagram/scripts/vpc.mjs';
 import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { eachOf, random } from './stand-ins.mjs';
 
 const ICONS = { igw: 'Res_Amazon-VPC_Internet-Gateway_48', nat: 'Res_Amazon-VPC_NAT-Gateway_48', internet: 'Res_Internet_48_Light' };
-const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 
 function vpc(seed) {
   const next = random(seed), pick = (...list) => list[Math.floor(next() * list.length)];
@@ -30,7 +30,7 @@ const runs = Array.from({ length: 150 }, (_, seed) => {
   assert.deepEqual(errors, [], `seed ${seed}`);
   return { seed, o, doc, traffic, src: svg(doc, (i) => ICONS[i.icon] ?? 'Arch_AWS-Fargate_48', () => '#ED7100', { traffic }) };
 });
-const each = (fn) => { for (const r of runs) try { fn(r); } catch (e) { e.message = `seed ${r.seed} ${JSON.stringify(r.o)}: ${e.message}`; throw e; } };
+const each = eachOf(runs);
 const rects = (src, test) => parse(src).items.filter((i) => i.tag === 'rect' && test(i.a)).map(({ a }) => ({ x0: +a.x, y0: +a.y, x1: +a.x + +a.width, y1: +a.y + +a.height }));
 const middle = (b) => (b.x0 + b.x1) / 2;
 

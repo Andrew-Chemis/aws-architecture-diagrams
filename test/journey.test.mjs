@@ -1,12 +1,12 @@
 // Layout files with numbered steps: random systems drawn and put through the lint, and what the reader refuses. Icons are stand-ins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pictured, read, svg } from '../skills/aws-architecture-diagram/scripts/journey.mjs';
 import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { iconDir, runDraw } from './stand-ins.mjs';
 
 const seeded = (n) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; };
 const WORDS = 'order payment warehouse delivery customer catalogue shipping refund invoice stock package label report upload transcript'.split(' ');
@@ -84,11 +84,10 @@ test('a file that cannot be drawn says what to write instead', () => {
 });
 
 test('the example in the reference draws from the command line', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-steps-')), icons = path.join(tmp, 'icons'), root = new URL('../skills/aws-architecture-diagram/', import.meta.url);
-  fs.mkdirSync(icons);
-  for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48']) fs.writeFileSync(path.join(icons, `${name}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-steps-')), root = new URL('../skills/aws-architecture-diagram/', import.meta.url);
+  const icons = iconDir(path.join(tmp, 'icons'), ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48']);
   fs.writeFileSync(path.join(tmp, 'd.txt'), fs.readFileSync(new URL('reference/journey.md', root), 'utf8').match(/```\n(title[\s\S]*?)```/)[1]);
-  const r = spawnSync('node', [new URL('scripts/draw.mjs', root).pathname, path.join(tmp, 'd.txt')], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+  const r = runDraw(path.join(tmp, 'd.txt'), icons);
   assert.equal(r.stderr, '');
   assert.doesNotMatch(r.stdout, /notes/);
   assert.ok(fs.existsSync(path.join(tmp, 'd.svg')));

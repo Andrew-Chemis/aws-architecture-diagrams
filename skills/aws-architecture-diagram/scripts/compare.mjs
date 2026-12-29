@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { fromKey, list, parse, structure } from './aws-icons.mjs';
 import { isFirm, NODES, readSystem } from './inventory.mjs';
 
-const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); return { ...structure(doc), doc, comments: doc.comments }; };
+const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); return { ...structure(doc), doc }; };
 
 // A name without its case, its punctuation and the word for its kind: `Create order`, `create-order` and `CreateOrderFunction` are one.
 const flat = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
@@ -24,7 +24,7 @@ const PHYSICAL = ['Name', 'FunctionName', 'TableName', 'QueueName', 'TopicName',
 
 /** A diagram against its templates: `problems` are disagreements, `notes` are for a person to judge, and the counts score a drawing. */
 export function againstTemplates(file, inputs) {
-  const { nodes: icons, boxes, edges: lines, comments, doc } = open(file), nodes = [...icons, ...boxes];
+  const { nodes: icons, boxes, edges: lines, doc } = open(file), { comments } = doc, nodes = [...icons, ...boxes];
   const sys = readSystem(inputs);
   const nodeKeys = [...sys.all.keys()].filter(sys.isNode);
   const any = Map.groupBy(sys.all.keys(), sys.label); // a gateway or a subnet may be named too
@@ -64,7 +64,7 @@ export function againstTemplates(file, inputs) {
   // lines run between those names.
   const tiers = /\btiers\b/.test(doc.root.class), railed = new Map();
   if (tiers) for (const e of lines.filter((l) => /\btie\b/.test(l.it.a.class))) {
-    const name = e.it.a.from.replace(/ in [^>]*$/, ''), icon = e.from ?? e.to, hits = icon ? called([name], icon.it.a.name) : [];
+    const name = e.it.a.from.replace(/ in (?!.* in ).*$/, ''), icon = e.from ?? e.to, hits = icon ? called([name], icon.it.a.name) : [];
     if (hits.length) { tied.set(icon, new Set(hits)); railed.set(name, icon); }
   }
   const edges = tiers ? lines.map((e) => { const [a, b] = (e.it.a.from ?? '').split(' -> '); return { ...e, from: railed.get(a) ?? e.from, to: railed.get(b) ?? e.to }; }) : lines;
@@ -75,7 +75,7 @@ export function againstTemplates(file, inputs) {
     if (left.length === 1 && loose.filter((o) => o.labels[0].text === service).length === 1) { tied.set(n, new Set(left)); taken.add(left[0]); }
     else if (!Object.values(NODES).includes(service)) notes.push(`"${n.shown}" matches no resource of its service in the templates; if it stands for one, name it with from`);
     else if (all.length) notes.push(`"${n.shown}" has no from="…", so it is compared with nothing; the templates have ${all.map(sys.label).join(', ')}`);
-    else if (Object.values(NODES).includes(service)) problems.push(`"${n.shown}" is drawn and the templates have no ${service}`);
+    else problems.push(`"${n.shown}" is drawn and the templates have no ${service}`);
   }
   // Named without an icon of its own: in the table under numbered steps, or in a note of what is not drawn.
   const wordsOf = (t) => t.split(/[\s,;:()]+/).map(flat).filter(Boolean), runs = (texts) => new Set(texts.map(wordsOf).flatMap((w) => w.flatMap((_, i) => w.slice(i, i + 6).map((_x, j) => w.slice(i, i + j + 1).join('')))));

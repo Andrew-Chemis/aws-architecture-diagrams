@@ -6,6 +6,7 @@
 //   edges   { what, pts, segs }                   segs: from `segment`
 //   masks   { box }                               a paper-coloured patch that hides the line behind an edge label
 //   dots    { what, box }                         a circle a label may sit in
+import { meets } from './route.mjs';
 
 export const box = (x, y, w, h) => ({ x0: x, y0: y, x1: x + w, y1: y + h });
 /** Whether a point is in a box, or within `d` pixels of it. */
@@ -22,7 +23,6 @@ export const FULL = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30
 /** The width of a line of text, in pixels. */
 export const wide = (s, size, bold) => Math.ceil([...s].reduce((n, c) => n + (WIDTHS[c.charCodeAt(0) - 32] ?? (FULL.test(c) ? 1000 : 600)), 0) * size / 1000 * (bold ? 1.07 : 1));
 
-const meets = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 const inside = (a, b, pad = 0) => a.x0 >= b.x0 + pad && a.x1 <= b.x1 - pad && a.y0 >= b.y0 + pad && a.y1 <= b.y1 - pad;
 const strictlyIn = ([x, y], b, pad = 0) => x > b.x0 + pad && x < b.x1 - pad && y > b.y0 + pad && y < b.y1 - pad;
 const onBorder = (p, g) => near(p, g.box, GROUP_REACH) && !strictlyIn(p, g.box, GROUP_REACH);
@@ -37,6 +37,8 @@ export function segment(p, q) {
   const around = { x0: Math.min(p[0], q[0]), y0: Math.min(p[1], q[1]), x1: Math.max(p[0], q[0]) + 0.01, y1: Math.max(p[1], q[1]) + 0.01 };
   return { box: around, axis, at: p[axis], lo, hi };
 }
+
+export const segments = (pts) => pts.slice(1).map((q, k) => segment(pts[k], q));
 
 const crosses = (edge, b) => edge.segs.some((s) => meets(s.box, b));
 const straddles = (icon, group) => icon.onVpcBorder && group.isVpc;
@@ -178,7 +180,7 @@ function bends({ edges }, { notes }) {
   for (const { what, pts } of edges) {
     // A rounded corner is several points; only a change of direction is a turn.
     const turns = pts.filter((p, k) => !k || k === pts.length - 1 || (p[0] - pts[k - 1][0]) * (pts[k + 1][1] - p[1]) !== (p[1] - pts[k - 1][1]) * (pts[k + 1][0] - p[0]));
-    const segs = turns.slice(1).map((q, k) => segment(turns[k], q)), jog = segs.slice(1, -1).find((s) => s.axis !== null && s.hi - s.lo < 24);
+    const segs = segments(turns), jog = segs.slice(1, -1).find((s) => s.axis !== null && s.hi - s.lo < 24);
     if (jog) notes.push(`${what} has a ${jog.hi - jog.lo}px step in it; line up its ends`);
     else if (segs.length > 4) notes.push(`${what} turns ${segs.length - 1} times; move one end so it turns less`);
   }

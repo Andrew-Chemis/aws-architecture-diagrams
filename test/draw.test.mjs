@@ -1,26 +1,26 @@
 // draw.mjs: a layout file in, a placed, routed and checked source out. Icons are stand-ins drawn here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { read } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
 import { parse, structure } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
 import { route } from '../skills/aws-architecture-diagram/scripts/route.mjs';
+import { runDraw, standIn } from './stand-ins.mjs';
 
 const skill = new URL('../skills/aws-architecture-diagram/', import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-draw-')), icons = path.join(tmp, 'icons');
 fs.mkdirSync(icons);
 for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48', 'Arch_Elastic-Load-Balancing_48', 'Res_Users_48_Light', 'Res_Amazon-VPC_NAT-Gateway_48', 'Res_Amazon-VPC_Internet-Gateway_48',
   'AWS-Cloud-logo_32', 'AWS-Cloud-logo_32_Dark', 'Res_Users_48_Dark', 'Virtual-private-cloud-VPC_32', 'Public-subnet_32', 'Private-subnet_32'])
-  fs.writeFileSync(path.join(icons, `${name}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
+  fs.writeFileSync(path.join(icons, `${name}.svg`), standIn());
 
 let n = 0;
 const draw = (text, ...flags) => {
   const base = path.join(tmp, `d${++n}`);
   fs.writeFileSync(`${base}.txt`, text);
-  const r = spawnSync('node', [new URL('scripts/draw.mjs', skill).pathname, `${base}.txt`, ...flags], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+  const r = runDraw(`${base}.txt`, icons, ...flags);
   const src = fs.existsSync(`${base}.src.svg`) ? fs.readFileSync(`${base}.src.svg`, 'utf8') : '';
   return { ...r, base, src, seen: src && structure(parse(src)) };
 };

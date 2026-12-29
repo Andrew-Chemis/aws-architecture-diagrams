@@ -3,6 +3,8 @@ import { FULL, wide } from './layout.mjs';
 
 export const INK = '#232F3E', MUTED = '#5F6B7A';
 export const COLORS = { ink: INK, blue: '#0972D3', purple: '#A21CAF', green: '#2E7D32', grey: MUTED, gray: MUTED };
+export const RED = '#C7162B';
+export const OUTLINES = { '#ED7100': '#C45500', '#8C4FFF': MUTED, '#C925D1': '#B01CB8' }; // the outline of a group across zones: its service's colour, readable and unlike the VPC's
 export const up = (v, m = 8) => Math.ceil(v / m) * m;
 export const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -11,6 +13,10 @@ export function tokens(line) {
   const all = [...line.matchAll(/"([^"]*)"|[^\s"]+/g)].map((m) => ({ s: m[1] ?? m[0], quoted: m[1] !== undefined }));
   return { strings: all.filter((t) => t.quoted).map((t) => t.s), bare: all.filter((t) => !t.quoted).map((t) => t.s), first: all[0]?.s };
 }
+
+/** What `flow request blue dashed "Request"` says, and the flows as the legend shows them: only those with a line. */
+export const flow = (bare, strings) => ({ id: bare[1], name: strings[0] ?? bare[1], color: COLORS[bare.slice(2).find((w) => COLORS[w]) ?? 'ink'], dash: bare.includes('dashed') ? '6 4' : bare.includes('dotted') ? '2 4' : null });
+export const legend = (flows, used) => flows.map((f, k) => ({ cls: `f${k}`, color: f.color, dash: f.dash, name: used(f) ? f.name : '' }));
 
 export function wrap(s, width, size = 12) {
   const lines = [''];

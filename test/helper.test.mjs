@@ -5,12 +5,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { standIn } from './stand-ins.mjs';
 
 const helper = new URL('../skills/aws-architecture-diagram/scripts/aws-icons.mjs', import.meta.url).pathname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-drawio-'));
 const icons = path.join(tmp, 'icons');
 fs.mkdirSync(icons);
-const standIn = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="${fill}"/></svg>`;
 for (const [name, fill] of [['Arch_AWS-Lambda_48', '#ED7100'], ['Arch_Amazon-DynamoDB_48', '#C925D1'], ['Region_32', '#00A4A6']])
   fs.writeFileSync(path.join(icons, `${name}.svg`), standIn(fill));
 

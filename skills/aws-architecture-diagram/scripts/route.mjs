@@ -4,6 +4,9 @@ const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const BEND = 7, CROSS = 24, FOREIGN = 2, ALONG = 6; // in steps of 8px: what a turn, a crossing, a box it has no business in, and hugging a border cost
 
 export const meets = (a, b, pad = 0) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
+/** The four sides of a box, and the straight pieces of some lines, as boxes without a width. */
+export const frame = (b) => [{ ...b, x1: b.x0 }, { ...b, x0: b.x1 }, { ...b, y1: b.y0 }, { ...b, y0: b.y1 }];
+export const strips = (paths) => paths.flatMap((pts) => pts.slice(1).map((q, i) => ({ x0: Math.min(q[0], pts[i][0]), x1: Math.max(q[0], pts[i][0]), y0: Math.min(q[1], pts[i][1]), y1: Math.max(q[1], pts[i][1]) })));
 
 /** A smallest-first queue. */
 class Heap {
@@ -138,8 +141,8 @@ const corners = (pts) => pts.filter((p, i) => !i || i === pts.length - 1 || (pts
  */
 export function placeLabels(labels, { busy, lines, borders }) {
   const taken = [...busy];
-  const strips = lines.flatMap((pts) => pts.slice(1).map((q, i) => ({ x0: Math.min(q[0], pts[i][0]), x1: Math.max(q[0], pts[i][0]), y0: Math.min(q[1], pts[i][1]), y1: Math.max(q[1], pts[i][1]) })));
-  const edgesOf = borders.flatMap((b) => [{ ...b, x1: b.x0 }, { ...b, x0: b.x1 }, { ...b, y1: b.y0 }, { ...b, y0: b.y1 }]);
+  const pieces = strips(lines);
+  const edgesOf = borders.flatMap(frame);
   const order = labels.map((l, i) => [l, i]).sort(([a], [b]) => reach(a.pts) - reach(b.pts));
   const out = [];
   for (const [l, i] of order) {
@@ -152,7 +155,7 @@ export function placeLabels(labels, { busy, lines, borders }) {
         for (const side of [0, 1]) {
           const x0 = level ? at : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (side ? p[1] + 5 : p[1] - 5 - l.h) : at;
           const b = { x0, y0, x1: x0 + l.w, y1: y0 + l.h };
-          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + strips.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4;
+          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + pieces.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4;
           const cost = hits * 100 + side * 12 + off / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
           if (!best || cost < best.cost) best = { cost, hits, box: b, anchor: level ? 'middle' : side ? 'end' : 'start' };
         }

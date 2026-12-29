@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { iconDir, runDraw } from './stand-ins.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-compare-'));
@@ -49,11 +50,10 @@ test('two versions: what was renamed and moved, and nothing else', () => {
 });
 
 // Drawn from a layout file, with stand-in icons.
-const icons = path.join(tmp, 'icons'); fs.mkdirSync(icons);
-for (const n of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-Simple-Storage-Service_48', 'Arch_Amazon-EventBridge_48', 'Res_Amazon-VPC_Internet-Gateway_48', 'AWS-Cloud-logo_32', 'Virtual-private-cloud-VPC_32', 'Private-subnet_32']) fs.writeFileSync(path.join(icons, `${n}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
+const icons = iconDir(path.join(tmp, 'icons'), ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-Simple-Storage-Service_48', 'Arch_Amazon-EventBridge_48', 'Res_Amazon-VPC_Internet-Gateway_48', 'AWS-Cloud-logo_32', 'Virtual-private-cloud-VPC_32', 'Private-subnet_32']);
 const drawn = (name, text) => {
   fs.writeFileSync(path.join(tmp, `${name}.txt`), text);
-  const r = spawnSync('node', [`${root}skills/aws-architecture-diagram/scripts/draw.mjs`, path.join(tmp, `${name}.txt`)], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+  const r = runDraw(path.join(tmp, `${name}.txt`), icons);
   assert.equal(r.status, 0, r.stderr);
   return path.join(tmp, `${name}.src.svg`);
 };
@@ -102,6 +102,8 @@ test('the names between the zones of a VPC, and the short names of services, are
   const role = { Role: { Type: 'AWS::IAM::Role', Properties: { Policies: [{ PolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'dynamodb:PutItem', Resource: { 'Fn::GetAtt': ['OrdersTable', 'Arn'] } }] } }] } } };
   const r = run(vpc, template_('tiers.json', { OrdersFunction: { ...fn, Properties: { Role: { 'Fn::GetAtt': ['Role', 'Arn'] } } }, OrdersTable: table, ...role }));
   assert.match(r.stdout, /2 of 2 resources drawn, 1 of 1 connections/);
+  const inName = drawn('in-name', 'vpc "VPC"\ntier private "App" {\n  svc lambda "Check in API"\n  data dynamodb "Orders table"\n}\nsvc -> data "writes"');
+  assert.match(run(inName, template_('in-name.json', { CheckInAPI: { ...fn, Properties: { Role: { 'Fn::GetAtt': ['Role', 'Arn'] } } }, OrdersTable: table, ...role })).stdout, /2 of 2 resources drawn, 1 of 1 connections/);
   assert.equal(run(drawn('s3', 'a s3 "Audit log" @1,1'), template_('s3.json', { AuditLog: { Type: 'AWS::S3::Bucket' } })).status, 0);
 });
 

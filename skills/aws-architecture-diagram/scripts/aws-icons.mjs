@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrowser, shoot } from './browser.mjs';
-import { box, GROUP_REACH, layout, near, NODE_REACH, segment, wide } from './layout.mjs';
+import { box, GROUP_REACH, layout, near, NODE_REACH, segments, wide } from './layout.mjs';
 
 const PAGE = 'https://aws.amazon.com/architecture/icons/';
 const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aws-architecture-icons');
@@ -151,7 +151,6 @@ export function parse(src) {
 
 /** The names in a comma-separated attribute or comment. */
 export const list = (s) => (s || '').split(',').map((x) => x.trim()).filter(Boolean);
-const segments = (pts) => pts.slice(1).map((q, k) => segment(pts[k], q));
 const isPaper = (i, W, H) => i.tag === 'rect' && !(Number(i.a.x) > 0) && !(Number(i.a.y) > 0) && parseFloat(i.a.width) >= W && parseFloat(i.a.height) >= H;
 
 // What a diagram says: its icons as nodes with the text under them, and which node each edge runs from and to.
@@ -349,17 +348,16 @@ const COMMON = { __proto__: null, auth: 'cognito', bucket: 'simple-storage-servi
   serverless: 'lambda', table: 'dynamodb', topic: 'simple-notification-service', workflow: 'step-functions' };
 
 /** The word AWS's file names use for a term: a short name (s3, sqs, alb) by the pack's aliases, a resource type (AWS::Lambda::Function) by its service. */
-export function unalias(term, aliases) {
+export function unalias(term, pack) {
   const short = (term.match(/^AWS::(\w+)/)?.[1] ?? term).toLowerCase().replace(/^(aws|amazon)[ -]/, '');
-  return Object.hasOwn(aliases, short) ? aliases[short] : COMMON[short] ?? short;
+  return Object.hasOwn(pack, short) ? pack[short] : COMMON[short] ?? short;
 }
 
-// The aliases come from the Lede pack beside this folder, which already maps them to AWS's file names.
+/** Short names to the words in AWS's file names, from the Lede pack beside this folder. */
+export function aliases() { try { return JSON.parse(fs.readFileSync(new URL('../aws.pack.json', import.meta.url), 'utf8')).aliases; } catch { return {}; /* the helper works alone */ } }
 function find(terms) {
   const index = load();
-  let aliases = {};
-  try { ({ aliases } = JSON.parse(fs.readFileSync(new URL('../aws.pack.json', import.meta.url), 'utf8'))); } catch { /* the helper works alone */ }
-  const long = terms.map((t) => unalias(t, aliases));
+  const pack = aliases(), long = terms.map((t) => unalias(t, pack));
   const all = search(index, long.join(' '));
   if (all.length) return console.log(all.join('\n'));
   for (const [k, t] of long.entries()) console.log(`${terms[k]}: ${search(index, t).join(', ') || `no match. Close: ${suggest(index, t)}`}`);

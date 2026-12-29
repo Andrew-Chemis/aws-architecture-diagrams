@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lay, read, svg } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
 import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { eachOf, random } from './stand-ins.mjs';
 
-const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 
 function system(seed) {
   const next = random(seed), upTo = (n) => Math.floor(next() * n), pick = (...list) => list[upTo(list.length)];
@@ -37,7 +37,7 @@ const runs = Array.from({ length: 40 }, (_, seed) => {
   const laid = lay(doc);
   return { seed, ids, doc, laid, src: svg(doc, laid, (i) => `Arch_${i.icon}_48`, () => '#ED7100') };
 });
-const each = (fn) => { for (const r of runs) try { fn(r); } catch (e) { e.message = `seed ${r.seed}: ${e.message}`; throw e; } };
+const each = eachOf(runs);
 
 test('every generated system of lists passes the lint with nothing to note, no line crossing another', () => each((r) => {
   const found = lint(parse(r.src));

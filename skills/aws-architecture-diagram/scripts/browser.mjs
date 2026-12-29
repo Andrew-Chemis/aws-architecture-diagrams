@@ -36,7 +36,7 @@ export async function shoot(browser, input, output) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-icons-')), file = path.resolve(input), page = /\.html?$/i.test(input);
   const child = spawn(browser, ['--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let socket, closing = false;
-  const gone = new Promise((_, fail) => { child.on('error', fail); child.on('exit', (code) => fail(new Error(`${browser} stopped (${code}) before it drew anything`))); setTimeout(() => fail(new Error(`${browser} took over 30 s`)), 30000).unref(); });
+  const gone = new Promise((_, fail) => { child.on('error', fail); child.on('exit', (code) => closing || fail(new Error(`${browser} stopped (${code}) before it drew anything`))); setTimeout(() => fail(new Error(`${browser} took over 30 s`)), 30000).unref(); });
   gone.catch(() => {});
   const run = async () => {
     const url = await new Promise((done) => { let said = ''; child.stderr.on('data', (d) => { said += d; const m = said.match(/ws:\/\/\S+/); if (m) done(m[0]); }); });

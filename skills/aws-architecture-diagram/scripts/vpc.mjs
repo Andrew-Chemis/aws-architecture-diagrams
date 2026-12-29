@@ -1,12 +1,15 @@
 // A layout file for a VPC with two Availability Zones: tiers of subnets from top to bottom, the zones side by side, and between them the
 // name of each service once, tied to its icon in each zone. The format is in reference/vpc.md.
 import { wide } from './layout.mjs';
-import { COLORS, esc, INK, MUTED, page, tokens, up, wrap } from './text.mjs';
+import { COLORS, esc, flow, INK, legend, MUTED, OUTLINES, page, RED, tokens, up, wrap } from './text.mjs';
 import { rows as trafficRows } from './traffic.mjs';
 
-const BOLD = 13, RAIL = 14, SUB = 12, RED = '#C7162B', TEAL = '#007F80', VPC = '#8C4FFF';
+const BOLD = 13, RAIL = 14, SUB = 12, TEAL = '#007F80', VPC = '#8C4FFF';
 const LOOK = { public: ['#F2F6E8', '#56740D', 'Public-subnet_32'], private: ['#E6F6F7', TEAL, 'Private-subnet_32'] };
 export const isKind = (text) => /^\s*tier\s+(public|private)\s/m.test(text);
+
+/** The lines between services that do not stand one right under the other: they run beside the names. */
+const past = (doc) => { const all = doc.tiers.flatMap((t) => t.services); return doc.lines.filter((l) => l.a?.kind === 'service' && l.b?.kind === 'service' && all.indexOf(l.b) - all.indexOf(l.a) !== 1); };
 
 export function read(text) {
   const doc = { title: '', subtitle: '', notes: [], flows: [], vpc: ['VPC'], zones: ['Availability Zone 1', 'Availability Zone 2'], tiers: [], entry: null, lines: [] }, errors = [], ids = new Map();
@@ -35,7 +38,7 @@ export function read(text) {
     else if (a === 'note') doc.notes.push(strings[0] ?? '');
     else if (a === 'vpc') doc.vpc = strings;
     else if (a === 'zones') { if (strings.length !== 2) fail('two zones; for one, or for three, use columns and rows as in SKILL.md'); else doc.zones = strings; }
-    else if (a === 'flow') doc.flows.push({ id: b, color: COLORS[bare.slice(2).find((w) => COLORS[w]) ?? 'ink'], dash: bare.includes('dashed') ? '6 4' : null, name: strings[0] ?? b });
+    else if (a === 'flow') doc.flows.push(flow(bare, strings));
     else if (a === 'tier') {
       if (!LOOK[b] || bare.at(-1) !== '{') return fail('write tier public "Public" "10.0.0.0/24" "10.0.1.0/24" {');
       doc.tiers.push(tier = { kind: b, name: strings[0] ?? '', ranges: strings.slice(1, 3), services: [], nat: null, line: i + 1 });
@@ -60,7 +63,7 @@ export function read(text) {
   }
   if (nats.length > 1) errors.push('NAT gateways in one tier only');
   if (doc.lines.filter((l) => l.b?.kind === 'nat').length > 1) errors.push('one line to the NAT gateway, from the service that needs it most; name the others in a note');
-  const lanes = doc.lines.filter((l) => l.a?.kind === 'service' && l.b?.kind === 'service' && rows.indexOf(l.b) - rows.indexOf(l.a) !== 1);
+  const lanes = past(doc);
   if (lanes.length > 2) errors.push(`${lanes.length} lines go past a service between their ends; put services that talk to each other one under the other, or name the lesser ones in a note (2 fit)`);
   for (const l of lanes) if (l.label.split(' ').some((v) => wide(v, 11) > 48)) errors.push(`line ${l.line}: "${l.label}" stands beside a line that goes past a service, where words of up to 8 letters fit; write the port`);
   if (doc.lines.filter((l) => l.a?.kind === 'entry').length > 1) errors.push('one line in from outside, to the service that takes the requests');
@@ -111,7 +114,7 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     s.at = [0, 1].map((z) => s.inZone[z] ?? (s.inZone.length ? null : []));
   }
   const railW = up(Math.max(160, ...rows.flatMap(({ s }) => [...s.name.map((l) => wide(l, RAIL, true)), ...s.rest.map((l) => wide(l.replace(/^sg:/, ''), SUB))]).map((w) => w + 24)), 16);
-  const lanes = doc.lines.filter((l) => l.a.kind === 'service' && l.b.kind === 'service' && rows.findIndex((r) => r.s === l.b) - rows.findIndex((r) => r.s === l.a) !== 1);
+  const lanes = past(doc);
   const side = up(32 + Math.max(0, ...lanes.map((l) => 16 + Math.max(...l.label.split(' ').map((v) => wide(v, 11))))), 8);
   // Across a zone, from the middle of the picture out: its icons, and the NAT gateway in a column of its own.
   const half = Math.max(24, ...rows.flatMap(({ s }) => s.at.flatMap((ls) => (ls ?? []).map((l, k) => wide(l, k ? 11 : BOLD, !k) / 2))));
@@ -148,7 +151,7 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     text(a + 40, t.y0 + 21, t.name, { bold: true, fill: ink }); if (t.ranges[z]) text(b - 10, t.y0 + 21, t.ranges[z], { size: SUB, fill: MUTED, anchor: 'end' });
   });
   for (const { s } of rows) {
-    const tile = mainColor(iconOf(s)), color = { '#ED7100': '#C45500', '#8C4FFF': MUTED, '#C925D1': '#B01CB8' }[tile] ?? tile;
+    const tile = mainColor(iconOf(s)), color = OUTLINES[tile] ?? tile;
     rect({ x0: rail[0], x1: rail[1], y0: s.cy - s.half, y1: s.cy + s.half }, { fill: '#FFFFFF', stroke: color, cls: 'card', rx: 8, width: 1.5 });
     let ty = s.cy - (17 * (s.name.length + s.rest.length)) / 2 + 13;
     for (const l of s.name) { text(C, ty, l, { size: RAIL, bold: true, anchor: 'middle' }); ty += 17; }
@@ -168,7 +171,6 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     out.push(`  <rect x="${C - 28}" y="${V - 4}" width="56" height="8" fill="#FFFFFF"/>`); icon(iconOf(GATE), C - 24, V - 8, 48);
     text(zoneX[1][0], V + (nat?.zones.includes(1) ? 40 : 21), 'Internet gateway', { bold: true });
   }
-  const laneAt = new Map(lanes.map((l, k) => [l, k]));
   for (const l of doc.lines) {
     if (l.a === entry) {
       line(`M${C} ${actor + 28} V${V - 12}`, l.style, `${entry.name} -> Internet gateway`); label(C + 8, cloud + 28, l.label, l.style);
@@ -185,9 +187,9 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
       if (nat.zones.length === 1 && l.a.at.every(Boolean)) notes.unshift(`${l.a.lines[0]} in both zones goes out through the one ${/gateway/i.test(nat.name) ? nat.name : `${nat.name} gateway`}.`);
       continue;
     }
-    if (!laneAt.has(l)) { const [a, b] = [l.a.cy + l.a.half + 4, l.b.cy - l.b.half - 4]; line(`M${C} ${a} V${b}`, l.style, goes(l)); label(C + 8, up((a + b) / 2, 4), l.label, l.style); continue; }
+    if (!lanes.includes(l)) { const [a, b] = [l.a.cy + l.a.half + 4, l.b.cy - l.b.half - 4]; line(`M${C} ${a} V${b}`, l.style, goes(l)); label(C + 8, up((a + b) / 2, 4), l.label, l.style); continue; }
     // One that goes past the service between runs beside the names.
-    const right = laneAt.get(l) === 0, d = right ? 1 : -1, x = rail[right ? 1 : 0], lane = x + 16 * d, down = l.b.cy > l.a.cy ? 1 : -1, [a, b] = [l.a.cy + 12 * down, l.b.cy - 12 * down];
+    const right = lanes[0] === l, d = right ? 1 : -1, x = rail[right ? 1 : 0], lane = x + 16 * d, down = l.b.cy > l.a.cy ? 1 : -1, [a, b] = [l.a.cy + 12 * down, l.b.cy - 12 * down];
     line(`M${x + 4 * d} ${a} H${lane - 8 * d} Q${lane} ${a} ${lane} ${a + 8 * down} V${b - 8 * down} Q${lane} ${b} ${lane - 8 * d} ${b} H${x + 4 * d}`, l.style, goes(l));
     const words = l.label.split(' '); // a word to a line: the space beside the names is narrow
     words.forEach((v, k) => label(lane + 8 * d, l.a.cy + 28 + 14 * k - (down < 0 ? 40 + 14 * words.length : 0), v, l.style, right ? 'from' : 'to'));
@@ -201,5 +203,5 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
   }
   if (rows.some(({ s }) => s.rest.some((l) => l.startsWith('sg:')))) notes.unshift('Red names are security groups.');
   return page({ ...doc, notes, look: 'tiers' }, { right, bottom, out: [...out, ...over], says: doc.lines.map((l) => `${goes(l)}${l.label ? ` (${l.label})` : ''}`).join('; '),
-    lines: doc.flows.map((f, k) => ({ cls: `f${k}`, color: f.color, dash: f.dash, name: doc.lines.some((l) => l.style === f) ? f.name : '' })) });
+    lines: legend(doc.flows, (f) => doc.lines.some((l) => l.style === f)) });
 }

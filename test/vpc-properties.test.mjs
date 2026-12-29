@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { lay, read, svg } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
 import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
 import { ZONE_GAP } from '../skills/aws-architecture-diagram/scripts/layout.mjs';
+import { eachOf, random } from './stand-ins.mjs';
 
 const ICONS = { igw: 'Res_Amazon-VPC_Internet-Gateway_48', nat: 'Res_Amazon-VPC_NAT-Gateway_48', alb: 'Res_Elastic-Load-Balancing_Application-Load-Balancer_48', users: 'Res_Users_48_Light', fargate: 'Arch_AWS-Fargate_48', aurora: 'Arch_Amazon-Aurora_48' };
 
 /** The same numbers on every run, so a failure can be repeated from its seed. */
-const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 
 function vpc(seed) {
   const next = random(seed), pick = (...list) => list[Math.floor(next() * list.length)];
@@ -61,7 +61,7 @@ const runs = Array.from({ length: 60 }, (_, seed) => {
   const laid = lay(doc), src = svg(doc, laid, (i) => ICONS[i.icon], () => '#ED7100');
   return { seed, o, doc, laid, src, line: (from, to) => laid.drawn.find((e) => e.from === from && e.to === to)?.pts };
 });
-const each = (fn) => { for (const r of runs) try { fn(r); } catch (e) { e.message = `seed ${r.seed} ${JSON.stringify(r.o)}: ${e.message}`; throw e; } };
+const each = eachOf(runs);
 const box = (r, id) => r.doc.items.get(id).rect;
 
 test('every generated VPC passes the lint with nothing to note, and no line or label is squeezed out', () => each((r) => {

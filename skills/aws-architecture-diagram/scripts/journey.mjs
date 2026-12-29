@@ -65,6 +65,7 @@ export const pictured = (doc) => doc.steps.flatMap((s) => [...s.parts, ...(s.asi
 /** A line's label, in lines of at most 24 characters. */
 const short = (s) => s.split(' ').reduce((all, w) => { const next = `${all.at(-1)} ${w}`.trim(); return next.length <= 24 ? [...all.slice(0, -1), next] : [...all, w]; }, ['']).filter(Boolean);
 
+const sum = (list) => list.reduce((a, b) => a + b, 0);
 const rowW = (r) => 32 + 8 + Math.max(...r.lines.map((l, k) => wide(l, k ? SUB : NAME, !k)));
 
 /** The drawing: steps equally wide and high, the lines between them level, asides under their steps, the table where there is room. */
@@ -112,13 +113,13 @@ export function svg(doc, iconOf) {
   if (table) {
     const runs = []; let from = 0;
     for (let k = 0; k <= steps.length; k++) if (k === steps.length || asides[k]) { if (k > from) runs.push([X[from], X[k - 1] + w]); from = k + 1; }
-    const best = runs.sort((a, b) => b[1] - b[0] - a[1] + a[0])[0], first = natural.slice(0, -1).reduce((a, b) => a + b, 0) + 2 * PAD + 160;
+    const best = runs.sort((a, b) => b[1] - b[0] - a[1] + a[0])[0], first = sum(natural.slice(0, -1)) + 2 * PAD + 160;
     area = under && best && best[1] - best[0] >= first ? { x0: best[0], x1: best[1], y: low } : { x0: M, x1: right, below: true };
   }
   const sideH = Math.max(0, ...asides.filter(Boolean).map(asideH));
   let tableH = 0, halves = [];
   if (table) {
-    const fixed = natural.slice(0, -1).reduce((a, b) => a + b, 0), room = area.x1 - area.x0 - 2 * PAD, half = Math.floor((room - 2 * PAD) / 8) * 4;
+    const fixed = sum(natural.slice(0, -1)), room = area.x1 - area.x0 - 2 * PAD, half = Math.floor((room - 2 * PAD) / 8) * 4;
     const set = (list, width) => list.map((r) => r.map((c, k) => (k === r.length - 1 ? wrap(c, width - fixed, TEXT) : [c]))), high = (list) => list.reduce((n, r) => n + 12 + 16 * r.at(-1).length, 0);
     const whole = set(table.rows, room), mid = Math.ceil(table.rows.length / 2);
     halves = [{ x: 0, w: room, cells: whole }];
@@ -149,7 +150,7 @@ export function svg(doc, iconOf) {
     rect(area.x0, area.y, area.x1 - area.x0, h, '#FFFFFF', '#7D8998');
     text(area.x0 + PAD, area.y + 23, table.name, NAME, { bold: true });
     for (const half of halves) {
-      const x = area.x0 + PAD + half.x, at = natural.map((_, c) => x + natural.slice(0, c).reduce((a, b) => a + b, 0));
+      const x = area.x0 + PAD + half.x, at = natural.map((_, c) => x + sum(natural.slice(0, c)));
       table.head.forEach((c, k) => text(at[k], area.y + 48, c, TEXT, { fill: MUTED }));
       let ry = area.y + 56;
       for (const r of half.cells) {
