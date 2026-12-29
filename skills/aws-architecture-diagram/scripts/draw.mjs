@@ -171,6 +171,8 @@ function trim(doc, leaves) {
 /** How wide the label of a line is, with the number of its step in front. */
 const text = (e) => (e.no ? BADGE : 0) + Math.max(0, ...e.lines.map((l) => wide(l, SUB)));
 const BADGE = 20, NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
+/** Where the picture starts, under the title. */
+const headroom = (doc) => 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
 /** One service on its own: an icon with its words, or a tile. */
 const single = (i) => i.type === 'node' || i.tile;
 const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false; };
@@ -355,8 +357,8 @@ function place(doc, extra, widen = new Map()) {
   // A gateway's name is beside it: in the space between the zones, or past the border of the next one.
   for (const l of leaves) if (l.beside) l.nameX = l.cx + 44 + l.textW <= l.next.rect.x0 ? 36 : Math.max(36, l.next.rect.x0 + 8 - l.cx);
   const seen = [...items.filter((i) => i.rect).map((i) => i.rect), ...leaves.map((l) => ({ x0: l.cx - l.w / 2, x1: l.cx + l.w / 2, y0: l.cy - l.above, y1: l.cy + l.below }))];
-  const top = 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
-  const dx = 40 + (extra.get('gutter') ?? 0) - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
+  const top = headroom(doc);
+  const dx = 40 + (extra.get('gutter') ?? 0) - Math.min(...seen.map((s) => s.x0)), dy = up(top) + (extra.get('head') ?? 0) - Math.min(...seen.map((s) => s.y0));
   for (const i of items) {
     if (i.cx !== undefined) { i.cx += dx; i.cy += dy; if (i.axis !== undefined) i.axis += dy; }
     if (i.axisX !== undefined) i.axisX += dx;
@@ -517,14 +519,14 @@ function settle(doc) {
   for (let k = 0; k < TRIES; k++) {
     last = attempt(doc, room);
     if (!best || last.score < best.score) best = last;
-    if (!last.score || (k > 2 && !last.lost.length && !last.tight.length)) break; // a short step in a line is worth a few tries only
+    if (!last.score || (k > 2 && last.score < 1)) break; // a short step in a line is worth a few tries only
     room = roomier(room, last);
   }
   return best === last ? best : attempt(doc, best.room);
 }
 
 /** The same extra space, and more where the labels of this try did not fit or a line had a short step: in the gap between columns and the gap between rows nearest to each. */
-function roomier(room, { lost, tight, jogs, cols, rows, boxes }) {
+function roomier(room, { lost, tight, jogs, high, cols, rows, boxes }) {
   const more = new Map(room), add = (key, px) => more.set(key, (more.get(key) ?? 0) + px);
   const gap = (tracks, at) => { const all = [...tracks]; return all.slice(1).map(([, t], i) => ({ after: all[i][0], off: Math.max(all[i][1].hi - at, at - t.lo, 0) })).sort((a, b) => a.off - b.off)[0]?.after; };
   const spots = new Set(), outer = boxes.filter((b) => !b.parent && b.type === 'group');
@@ -536,6 +538,7 @@ function roomier(room, { lost, tight, jogs, cols, rows, boxes }) {
   }
   for (const [x, y] of jogs) { spots.add(`c${gap(cols, x)}`); spots.add(`r${gap(rows, y)}`); }
   for (const e of lost) { spots.add(`c${e.a.cells.c1}`); spots.add(`r${e.a.cells.r1}`); }
+  if (high) add('head', high);
   for (const key of spots) add(key, key === 'gutter' ? 96 : key[0] === 'r' ? 16 : 24);
   return more;
 }
@@ -582,17 +585,19 @@ function attempt(doc, room) {
   }
   const tight = labelled.filter((e) => e.spot.hits);
   const jogs = drawn.flatMap(({ pts }) => pts.slice(2, -1).filter((q, k) => Math.abs(q[0] - pts[k + 1][0]) + Math.abs(q[1] - pts[k + 1][1]) < 24).slice(0, 1));
-  const score = lost.length * 100 + tight.length + jogs.length / 8;
-  // The page reaches round the lines and labels too, not only round the boxes.
+    // The page reaches round the lines and labels too, not only round the boxes.
   const reached = [...strips(drawn.map((e) => e.pts)), ...labelled.map((e) => e.spot.box)];
+  // A line that goes round the top keeps clear of the title.
+  const high = up(Math.max(0, headroom(doc) - 8 - Math.min(...reached.map((b) => b.y0))));
   const right = Math.max(p.right, ...reached.map((b) => b.x1)), bottom = Math.max(p.bottom, ...reached.map((b) => b.y1));
-  return { ...p, right, bottom, room, drawn, lost, tight, jogs, score };
+  const score = lost.length * 100 + (high ? 10 : 0) + tight.length + jogs.length / 8;
+  return { ...p, high, right, bottom, room, drawn, lost, tight, jogs, score };
 }
-/** Two lines that leave one thing side by side and turn opposite ways start as one line that forks. */
+/** Two lines that say the same, leave one thing side by side and turn opposite ways start as one line that forks. Lines with words of their own stay apart, or the things at their ends look joined. */
 function fork(edges, paths) {
   edges.forEach((e, i) => edges.forEach((f, j) => {
     const [p, q] = [paths[i], paths[j]];
-    if (i >= j || !p || !q || e.a !== f.a || e.style !== f.style || e.both || f.both || p.length !== 3 || q.length !== 3) return;
+    if (i >= j || !p || !q || e.a !== f.a || e.style !== f.style || e.no !== f.no || String(e.lines) !== String(f.lines) || e.both || f.both || p.length !== 3 || q.length !== 3) return;
     const k = [0, 1].find((o) => p[0][o] === p[1][o] && q[0][o] === q[1][o] && p[0][1 - o] === q[0][1 - o]);
     if (k === undefined || p[1][1 - k] !== q[1][1 - k] || Math.sign(p[2][k] - p[1][k]) === Math.sign(q[2][k] - q[1][k])) return;
     const at = [p, q].map((l) => l[0][k]).sort((a, b) => Math.abs(a - (k ? e.a.cy : e.a.cx)) - Math.abs(b - (k ? e.a.cy : e.a.cx)))[0];
@@ -704,7 +709,7 @@ export function idle(doc) {
 
 /** Icon names for the short words of a layout file, and the words that match nothing. */
 function icons(items, index, aliases) {
-  const names = new Map(), errors = [];
+  const names = new Map(), errors = [], plain = [];
   for (const i of items) {
     if (!i.icon) continue;
     const word = i.icon.toLowerCase(), known = index[i.icon] ? i.icon : ACTORS[word];
@@ -713,12 +718,13 @@ function icons(items, index, aliases) {
     const hits = known ? [known] : search(index, unalias(word, aliases)).concat(search(index, word.split(/[-_]/).map((w) => unalias(w, aliases)).join(' ')));
     const name = hits.find((h) => !/_Dark$/.test(h));
     if (name && index[name]) names.set(i, name);
-    else errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find, or write card with no icon when AWS has none`);
+    else if (i.type === 'row' || i.parent?.kind === 'list' || i.kind === 'card') errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find, or write card with no icon when AWS has none`);
+    else plain.push(i);
   }
-  return { names, errors };
+  return { names, errors, plain };
 }
 
-const WIDEST = 1700, PAGE = 900; // px: beyond this the small words are under 6 px on a page of text
+const WIDEST = 2000, PAGE = 900; // px: beyond this the small words are under 5 px on a page of text
 
 async function main(args) {
   const input = args.find((a) => !a.startsWith('--')), die = (m) => { console.error(m); process.exit(1); };
@@ -731,6 +737,12 @@ async function main(args) {
   const index = load();
   const found = icons(kind ? kind.pictured(doc) : doc.items.values(), index, aliases());
   errors.push(...found.errors);
+  // Not every service has an icon, so one without is drawn all the same.
+  for (const i of found.plain) {
+    if (kind) errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find`);
+    else console.log(`line ${i.line}: no icon is called "${i.icon}", so it is a plain card; if AWS has one under another name, aws-icons.mjs find shows it`);
+    Object.assign(i, { type: 'card', kind: 'card', icon: null, tile: false });
+  }
   if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
   for (const [i, name] of found.names) nameService(i, name, i.type === 'row' ? 'row' : kind === journey ? (i.kind ?? 'row') : undefined);
   const iconOf = (i) => found.names.get(i), base = input.replace(/\.[^.\\/]+$/, ''), flags = { dark: args.includes('--dark'), allowIds: args.includes('--allow-ids') };

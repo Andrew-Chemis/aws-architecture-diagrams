@@ -133,6 +133,22 @@ function bands(seed) {
   return `flow request blue "Request"\nflow out grey dashed "Outbound"\nusers users "Users" @0,4-5\naws cloud "AWS Cloud" {\nrepo ecr "images" "tag: latest" @${app},1\nvpc vpc "VPC 10.0.0.0/16" {\nigw igw "Internet gateway" @1,4-5\n${zone(1)}\n${zone(2)}\nalb card:alb "Balancer" "HTTP :80" @2,4-5\n${groups ? 'blue card "blue-tg" @3,4\ngreen card "green-tg" @3,5\n' : ''}svc card:fargate "orders" "2 tasks" @${app},4-5${data ? `\ndb card:aurora "Orders" "PostgreSQL" @${last},4-5` : ''}\n}\n}\nusers -> igw request "HTTP :80"\nigw -> alb request "HTTP :80"\n${groups ? 'alb -> blue request\nalb -> green request\nblue -> svc request\ngreen -> svc request "after shift"' : 'alb -> svc request "HTTP :80"'}\n${data ? 'svc -> db request ":5432"\n' : ''}pri1 -> nat1 out\nnat1 -> igw out\n${nats[1] ? 'pri2 -> nat2 out\nnat2 -> igw out\n' : ''}svc -> repo out "image pull"`;
 }
 
+test('a line that goes round the top, and its label, stay under the title', () => {
+  // Every column of the row is taken, so the lines from the first to the last go over it or under it.
+  for (const n of [3, 4, 5]) {
+    const ids = Array.from({ length: n }, (_, k) => `s${k}`), { doc, errors } = read(`title "A title"\nsubtitle "A subtitle that is long enough to stand over the first of these services, and the next"\n${ids.map((id, k) => `${id} lambda "Service ${k}" @${k + 1},1`).join('\n')}\n${ids.slice(1).map((id, k) => `${ids[k]} -> ${id} "next"`).join('\n')}\ns0 -> s${n - 1} "round" "the others"\ns${n - 1} -> s0 "and back"\ns1 -> s${n - 1} "a third"`);
+    assert.deepEqual(errors, []);
+    const laid = lay(doc);
+    for (const e of laid.drawn) assert.ok(Math.min(...e.pts.map((p) => p[1]), e.spot.box.y0) >= 88, `${n}: ${e.from} -> ${e.to}`);
+  }
+});
+
+test('two lines with words of their own never share a stem', () => {
+  const stems = (one, two) => { const { doc } = read(`a dynamodb "A" @1,1\nm lambda "M" @2,2\nb dynamodb "B" @3,1\nm -> a ${one}\nm -> b ${two}`), [p, q] = lay(doc).drawn.map((e) => e.pts); return String(p[0]) === String(q[0]); };
+  assert.ok(!stems('"PutItem"', '"write and delete"'));
+  assert.ok(!stems('1 "Scan"', '2 "Query"'));
+});
+
 test('zones one above the other are bands of one length, and a request runs straight from left to right through what covers both', () => {
   for (let seed = 0; seed < 16; seed++) {
     const { doc, errors } = read(bands(seed));

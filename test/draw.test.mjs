@@ -60,6 +60,13 @@ test('a word for a box, as the icon of a card, never becomes another service wit
   for (const word of ['public', 'private', 'cloud', 'region', 'account', 'group']) assert.match(draw(`a card:${word} "Spokes" @1,1`).stderr, /is a box, not a service/, word);
 });
 
+test('a service AWS has no icon for is drawn as a plain card, and named', () => {
+  const { stderr, stdout, src } = draw('a lambda "A" @1,1\nq service-quotas "Service Quotas" "limits" @2,1\na -> q "ListServices"');
+  assert.equal(stderr, '');
+  assert.match(stdout, /line 2: no icon is called "service-quotas", so it is a plain card/);
+  assert.match(src, />Service Quotas</);
+});
+
 test('what exists once in each zone has an icon and a line in each, and a path back starts at the icon', () => {
   const zone = (k) => `  z${k} az "Zone ${k}" {\n    s${k} private "Attachment subnet ${k}" {\n      e${k} eni "Interface" @2,${k}\n    }\n    f${k} private "Firewall subnet ${k}" {\n      p${k} firewall-endpoint "Endpoint" @3,${k}\n    }\n  }\n`;
   const { stderr, stdout, src } = draw(`tgw lambda "Gateway" @1,1-2\nvpc vpc "VPC" {\n${zone(1)}${zone(2)}}\n${[1, 2].map((k) => `tgw -> e${k} 1\ne${k} -> p${k} 2 "0.0.0.0/0"\np${k} -> tgw 3 "0.0.0.0/0"`).join('\n')}`);
@@ -142,7 +149,6 @@ test('a word people use for a service finds that service, and a service with no 
   const r = draw('a function "A" @1,1\nb table "B" @2,1\nc events "C" @3,1\nd card "Some service" "no icon" @1,2\na -> b');
   assert.equal(r.stderr, '');
   assert.deepEqual([...r.src.matchAll(/<aws-icon name="(\S+)"/g)].map((m) => m[1]).toSorted(), ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-EventBridge_48']);
-  assert.match(draw('a nothing-like-it "A" @1,1').stderr, /or write card with no icon/);
 });
 
 test('--traffic on numbered steps says why it does nothing', () => {
@@ -156,7 +162,7 @@ test('a mistake in a layout file is named with its line', () => {
   assert.match(errors('a lambda "A" @1,1\nb lambda "B" @2,1\na -> b events'), /line 3: no flow is called "events"/);
   assert.match(errors('g group "G" {\n a lambda "A" @1,1'), /"g" is never closed/);
   assert.match(errors('a lambda "A"'), /line 1: "a" has no place/);
-  assert.match(draw('a lambdaa "A" @1,1').stderr, /line 1: no icon is called "lambdaa"/);
+  assert.match(draw('l list "L" @1,1 {\n  a lambdaa "A"\n}').stderr, /line 2: no icon is called "lambdaa"/);
 });
 
 test('the router goes round what is solid, and says so when there is no way', () => {
