@@ -22,7 +22,7 @@ icons. `$S` below is the `scripts/` folder beside this file; it needs Node 22+. 
    its line, a wrong fact. That is one more run at most.
 4. **Answer** briefly: the files, what is left out or assumed.
 
-Add `--drawio` for an editable draw.io file (when the person will edit by hand), `--dark` for a dark one.
+For steps and for VPCs there is a shorter kind of file (see Placing). Add `--drawio` for an editable draw.io file (when the person will edit by hand), `--dark` for a dark one.
 
 ## What to show
 
@@ -81,31 +81,11 @@ Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits 
 - Time runs left to right. People and outside systems: column 0, outside `cloud`. The main path is one straight row.
 - Put what a line joins in one row or column with nothing between, so the line is straight.
 - A deploy pipeline is its own row above what it deploys. What a stage writes to goes in the row under it, in its column.
-- A VPC with two zones: the zones side by side, a row for each tier (public, application, data), traffic running down. Each zone gets its own
-  icon of what runs there (load balancer node, task, instance, database). An empty `group` across both outlines the service they belong to,
-  with its security group as `"sg:name"`. The internet gateway is in the row above and has an arrow to each load balancer icon. NAT
-  gateways go in the outer columns:
-
-  ```
-  igw igw "Internet gateway" @2-3,1
-  az1 az "Availability Zone 1" {
-    pub1 public "Public" "10.0.0.0/24" {
-      nat1 nat "NAT" @1,2
-      lb1 alb "orders-alb" @2,2
-    }
-    app1 private "App" "10.0.2.0/24" @1-2,3 {
-      task1 fargate "Task" "512 CPU, 1 GB" @2,3
-    }
-  }
-  az2 az "Availability Zone 2" { ... the same in columns 3 and 4, NAT in 4 ... }
-  lb group "Application Load Balancer" "sg:LoadBalancerGroup" @2-3,2
-  svc group "Fargate service" "sg:ServiceGroup" @2-3,3
-  igw -> lb1 request
-  lb1 -> task1 request "HTTP :8080"      (and both again in zone 2)
-  ```
-
-  A `note` says what the straight lines hide: a load balancer reaches targets in both zones, and the source may not say which zone holds what.
-  Unless the source names the writer or reader endpoint, draw one line from outline to outline (`svc -> db`).
+- **A VPC with two zones and things that run in both:** its own kind of file. Read `reference/vpc.md`. With `--traffic` it also shows the way
+  requests take, for when the person asks for the traffic flow.
+- A VPC with three zones, or beside other parts of a system: the zones side by side, a row for each tier, an icon in each zone, an empty
+  `group` across them (`svc group "Fargate service" "sg:ServiceGroup" @1-3,3`) and lines from outline to outline (`svc -> db`).
+- Unless the source names the writer or reader endpoint, do not say which one a service uses.
 - A VPC where every zone holds the same things and none needs an icon in each: no zones. Draw one subnet box, "2 isolated subnets, one in
   each zone", with each thing in it once. Use a card across both zones only beside things that do differ by zone.
 - **One thing goes through several services (an order, an upload, a message):** numbered steps, not a map. Read

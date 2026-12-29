@@ -164,7 +164,10 @@ function awsLook({ icons, groups }, { problems }) {
   const zones = groups.filter((g) => g.isZone).toSorted((a, b) => a.box.x0 - b.box.x0);
   zones.slice(1).forEach((b, k) => {
     const a = zones[k], gap = b.box.x0 - a.box.x1;
-    if (gap > ZONE_GAP && a.box.y0 === b.box.y0) problems.push(`${a.what} and ${b.what} are zones ${gap}px apart; keep them within ${ZONE_GAP}px`);
+    // The names of the services may stand between the zones.
+    const names = groups.filter((g) => g.card && g.box.x0 >= a.box.x1 && g.box.x1 <= b.box.x0).map((g) => g.box.x1 - g.box.x0);
+    const most = names.length ? Math.max(...names) + ZONE_GAP + 32 : ZONE_GAP;
+    if (gap > most && a.box.y0 === b.box.y0) problems.push(`${a.what} and ${b.what} are zones ${gap}px apart; keep them within ${most}px`);
   });
 }
 

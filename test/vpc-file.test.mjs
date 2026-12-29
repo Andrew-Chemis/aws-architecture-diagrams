@@ -1,0 +1,85 @@
+// Layout files with tiers: every fault once seen in a VPC picture is a property here, over many generated ones. Icons are stand-ins.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { pictured, read, svg } from '../skills/aws-architecture-diagram/scripts/vpc.mjs';
+import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+
+const ICONS = { igw: 'Res_Amazon-VPC_Internet-Gateway_48', nat: 'Res_Amazon-VPC_NAT-Gateway_48', internet: 'Res_Internet_48_Light' };
+const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+
+function vpc(seed) {
+  const next = random(seed), pick = (...list) => list[Math.floor(next() * list.length)];
+  const o = { inbound: pick(true, true, false), nat: pick(null, '@1', '@2', '@1-2'), tiers: pick(1, 2, 3), two: pick(true, false), net: pick('10.0', '192.168'), past: pick(true, false), label: pick('HTTP :8080', 'AMQP, TLS :5671', '') };
+  const range = (n) => `"${o.net}.${n}.0/24" "${o.net}.${n + 1}.0/24"`, each = () => pick('', '  each "Task" "256 CPU, 512 MB"', '  each "orders-service-task"', '  @1 "Writer" "db.r8g.large"\n  @2 "Reader"', '  @1 "Primary"');
+  const text = [
+    'title "VPC"', 'flow request blue "Request"', 'flow out grey dashed "Outbound"', `vpc "VPC" "${o.net}.0.0/16"`,
+    o.inbound ? 'net internet "Internet"' : '',
+    `tier public "${pick('Public', 'Ingress subnets')}" ${range(0)} {`, o.nat ? `  nat nat "${pick('NAT', 'NAT gateway')}" ${o.nat}` : '', `  lb alb "${pick('Application Load Balancer', 'alb', 'storefront-public-load-balancer')}" "sg:LoadBalancerGroup"`, '}',
+    ...(o.tiers > 1 ? [`tier private "App" ${range(2)} {`, `  svc fargate "${pick('Fargate service', 'orders')}" "2 tasks" "sg:${pick('ServiceGroup', 'OrdersServiceSecurityGroup')}"`, each(), ...(o.two ? ['  work fargate "Worker"', each()] : []), '}'] : []),
+    ...(o.tiers > 2 ? [`tier private "Data" ${range(4)} {`, '  db aurora "Aurora cluster" "PostgreSQL" "sg:DatabaseGroup"', each(), '}'] : []),
+    o.inbound ? 'net -> lb request "HTTPS :443"' : '', o.tiers > 1 ? `lb -> svc request "${o.label}"` : '',
+    o.tiers > 2 && (!o.two || o.past) ? 'svc -> db request "TCP :5432"' : '', o.tiers > 2 && o.two ? 'work -> db request "TCP :5432"' : '',
+    o.nat && o.tiers > 1 ? 'svc -> nat out' : '',
+  ].join('\n');
+  return { o, text };
+}
+const runs = Array.from({ length: 150 }, (_, seed) => {
+  const { o, text } = vpc(seed), { doc, errors } = read(text), traffic = seed % 2 === 1;
+  assert.deepEqual(errors, [], `seed ${seed}`);
+  return { seed, o, doc, traffic, src: svg(doc, (i) => ICONS[i.icon] ?? 'Arch_AWS-Fargate_48', () => '#ED7100', { traffic }) };
+});
+const each = (fn) => { for (const r of runs) try { fn(r); } catch (e) { e.message = `seed ${r.seed} ${JSON.stringify(r.o)}: ${e.message}`; throw e; } };
+const rects = (src, test) => parse(src).items.filter((i) => i.tag === 'rect' && test(i.a)).map(({ a }) => ({ x0: +a.x, y0: +a.y, x1: +a.x + +a.width, y1: +a.y + +a.height }));
+const middle = (b) => (b.x0 + b.x1) / 2;
+
+test('every generated VPC passes the lint', () => each(({ src }) => {
+  const { problems, notes } = lint(parse(src));
+  assert.deepEqual([problems, notes.filter((n) => !/crosses/.test(n))], [[], []]);
+}));
+
+test('the zones mirror each other about the names between them', () => each(({ src, doc }) => {
+  const [a, b] = rects(src, (r) => r.class === 'zone'), names = rects(src, (r) => r.class === 'card');
+  assert.equal(a.x1 - a.x0, b.x1 - b.x0);
+  for (const n of names) assert.equal(middle(n) * 2, a.x1 + b.x0);
+  const map = src.slice(0, src.indexOf('How traffic goes') + 1 || undefined);
+  for (const { cy, at } of doc.tiers.flatMap((t) => t.services)) if (at.every(Boolean)) {
+    const xs = [...map.matchAll(/<aws-icon name="Arch[^"]*" x="(\d+)" y="(\d+)" size="48"/g)].filter((m) => +m[2] === cy - 24).map((m) => +m[1] + 24);
+    assert.equal(xs.length, 2);
+    assert.equal(xs[0] + xs[1], a.x1 + b.x0);
+  }
+}));
+
+test('every tier has its icon top left in both zones, clear of the lines', () => each(({ src, doc }) => {
+  const corners = [...src.matchAll(/name="(?:Public|Private)-subnet_32" x="(\d+)" y="(\d+)"/g)].map((m) => `${m[1]},${m[2]}`), subnets = rects(src, (r) => ['#F2F6E8', '#E6F6F7'].includes(r.fill));
+  assert.equal(subnets.length, doc.tiers.length * 2);
+  assert.deepEqual(corners, subnets.map((b) => `${b.x0},${b.y0}`));
+}));
+
+test('each service is named once between the zones, and once in each traffic row it is in', () => each(({ src, doc, traffic }) => {
+  assert.equal(src.includes('How traffic goes'), traffic && doc.lines.length > 0);
+  if (!traffic) for (const s of doc.tiers.flatMap((t) => t.services)) assert.equal(src.split(`>${s.name[0]}</text>`).length - 1, 1, s.name[0]);
+}));
+
+test('traffic between neighbours is one straight line, and what goes out turns once each way', () => each(({ src, doc }) => {
+  const path = (from) => src.match(new RegExp(`from="${from}" d="([^"]+)"`))?.[1] ?? '';
+  assert.doesNotMatch(path(`${doc.tiers[0].services[0].lines[0]} -> [^"]*`), /Q/);
+  for (const [, d] of src.matchAll(/from="[^"]* -> (?:NAT[^"]*|Internet gateway)" d="([^"]+)"/g)) assert.ok((d.match(/Q/g) ?? []).length <= 1, d);
+}));
+
+test('a file that cannot be drawn says what to write instead', () => {
+  const file = (more, tier = 'svc fargate "S"') => `tier private "App" {\n  ${tier}\n}\n${more}`, wrong = (text, says) => assert.match(read(text).errors.join('\n'), says);
+  wrong(file('svc -> igw'), /the internet gateway draws itself/);
+  wrong(file('', ''), /is empty/);
+  wrong(file('', 'svc fargate "S" @3'), /not a zone/);
+  wrong(file('zones "a" "b" "c"'), /two zones/);
+  wrong(file('tier private "Data" {'), /never closed/);
+  wrong(file('a -> svc'), /nothing is called "a"/);
+  wrong(file('net internet "I"\nnet -> b', 'svc fargate "S"\n  b fargate "B"'), /first in the first tier/);
+});
+
+test('the example in the reference is a file the reader takes, with an icon for everything', () => {
+  const { doc, errors } = read(fs.readFileSync(new URL('../skills/aws-architecture-diagram/reference/vpc.md', import.meta.url), 'utf8').match(/```\n(title[\s\S]*?)```/)[1]);
+  assert.deepEqual(errors, []);
+  assert.ok(pictured(doc).every((i) => i.icon));
+});

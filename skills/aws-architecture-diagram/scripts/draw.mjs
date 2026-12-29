@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // draw.mjs: turns a short layout file into a finished diagram: places it on a grid, routes and labels the lines, checks it, puts the icons in.
-//   draw.mjs <diagram.txt> [--drawio] [--dark]     writes diagram.src.svg, diagram.svg and diagram.png beside it
+//   draw.mjs <diagram.txt> [--drawio] [--dark] [--traffic]     writes diagram.src.svg, diagram.svg and diagram.png beside it
 // The format is in SKILL.md.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { wide, ZONE_GAP } from './layout.mjs';
 import { meets, placeLabels, route } from './route.mjs';
 import { COLORS, esc, INK, MUTED, page, tokens as words, up } from './text.mjs';
 import * as journey from './journey.mjs';
+import * as vpc from './vpc.mjs';
 
 // kind: [icon, border, dash, fill]
 const GROUPS = {
@@ -554,14 +555,14 @@ function icons(items, index, aliases) {
 
 async function main(args) {
   const input = args.find((a) => !a.startsWith('--')), die = (m) => { console.error(m); process.exit(1); };
-  if (!input) die('usage: draw.mjs <diagram.txt> [--drawio] [--dark]');
-  const written = fs.readFileSync(input, 'utf8'), steps = journey.isJourney(written);
-  const { doc, errors } = steps ? journey.read(written) : read(written);
+  if (!input) die('usage: draw.mjs <diagram.txt> [--drawio] [--dark] [--traffic]');
+  const written = fs.readFileSync(input, 'utf8'), kind = [journey, vpc].find((k) => k.isKind(written));
+  const { doc, errors } = (kind?.read ?? read)(written);
   await fetchIcons(false);
   const index = load();
   let aliases = {};
   try { ({ aliases } = JSON.parse(fs.readFileSync(new URL('../aws.pack.json', import.meta.url), 'utf8'))); } catch { /* the script works alone */ }
-  const found = icons(steps ? journey.pictured(doc) : doc.items.values(), index, aliases);
+  const found = icons(kind ? kind.pictured(doc) : doc.items.values(), index, aliases);
   errors.push(...found.errors);
   if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
   const iconOf = (i) => found.names.get(i), base = input.replace(/\.[^.\\/]+$/, ''), flags = { dark: args.includes('--dark'), allowIds: args.includes('--allow-ids') };
@@ -570,11 +571,12 @@ async function main(args) {
     if (args.includes('--drawio')) drawio(`${base}.src.svg`, `${base}.drawio`, flags);
     if (!await png(`${base}.svg`, `${base}.png`)) console.log(NO_BROWSER);
   };
-  if (steps) { fs.writeFileSync(`${base}.src.svg`, journey.svg(doc, iconOf)); return finish(); }
-  const laid = lay(doc);
-  if (laid.lost.length) die(`${input}: no way through for\n- ${laid.lost.map((e) => `line ${e.line}: ${e.from} to ${e.to}`).join('\n- ')}\nMove one end, or leave an empty column or row beside it.`);
   // The colour of a service's own tile, for the border of its card.
   const mainColor = (name) => fs.readFileSync(index[name], 'utf8').match(/fill="(#[\dA-Fa-f]{6})"/)?.[1].toUpperCase().replace('#FFFFFF', INK) ?? INK;
+  if (args.includes('--traffic') && kind !== vpc) console.log('--traffic is for a VPC file with tiers (reference/vpc.md); this one is drawn without it.');
+  if (kind) { fs.writeFileSync(`${base}.src.svg`, kind.svg(doc, iconOf, mainColor, { traffic: args.includes('--traffic') })); return finish(); }
+  const laid = lay(doc);
+  if (laid.lost.length) die(`${input}: no way through for\n- ${laid.lost.map((e) => `line ${e.line}: ${e.from} to ${e.to}`).join('\n- ')}\nMove one end, or leave an empty column or row beside it.`);
   fs.writeFileSync(`${base}.src.svg`, svg(doc, laid, iconOf, mainColor));
   for (const e of doc.edges) {
     const end = [e.from, e.to].map((id) => doc.items.get(id)).find((i) => i.type === 'node' && /\b(writer|reader|replica|primary)\b/i.test(i.lines.join(' ')) && [...doc.items.values()].some((g) => g.over && g.cells.r1 === i.cells.r1 && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2));

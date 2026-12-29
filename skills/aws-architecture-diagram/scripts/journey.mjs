@@ -6,7 +6,7 @@ import { COLORS, esc, INK, MUTED, page, tokens, up, wrap } from './text.mjs';
 const TITLE = 15, NAME = 13, SUB = 11, TEXT = 12, ROW = 40, PAD = 12, M = 40;
 const EVENT = /eventbridge|event|sqs|sns|stream|kinesis|kafka|msk|queue|topic/i;
 
-export const isJourney = (text) => /^\s*step\s/m.test(text);
+export const isKind = (text) => /^\s*step\s/m.test(text);
 
 export function read(text) {
   const doc = { title: '', subtitle: '', notes: [], steps: [], table: null }, errors = [], open = [];

@@ -55,6 +55,7 @@ Three things live here:
 | `skills/aws-architecture-diagram/SKILL.md` | The skill: how to turn a description, a CDK app or a CloudFormation template into a readable diagram. Claude writes a short layout file; the script draws it. |
 | `skills/aws-architecture-diagram/scripts/draw.mjs` | Places a layout file on a grid, routes and labels its lines (`route.mjs`), checks the result and writes SVG, PNG and draw.io. |
 | `skills/aws-architecture-diagram/scripts/journey.mjs` | Draws the other kind of layout file: numbered steps, what a step calls under it, and a table of the rest (`reference/journey.md`). |
+| `skills/aws-architecture-diagram/scripts/vpc.mjs` | Draws a VPC with two Availability Zones from a list of its tiers, and with `--traffic` the way requests take under it (`reference/vpc.md`). |
 | `skills/aws-architecture-diagram/scripts/aws-icons.mjs` | The helper: downloads the icon package from AWS once, finds icons by name, lints a diagram source, embeds the icons in an SVG (light or dark), renders a PNG and converts a diagram to an editable draw.io file. |
 | `skills/aws-architecture-diagram/scripts/layout.mjs` | The layout rules the lint applies (overlaps, edges through icons, groups that don't nest), on plain shapes with no SVG in them. |
 | `skills/aws-architecture-diagram/scripts/inventory.mjs` | Lists what a CloudFormation or SAM template (JSON or YAML) or a `cdk.out` folder deploys: services, subnets by Availability Zone, security group members, the connections it declares, and what it left out. |

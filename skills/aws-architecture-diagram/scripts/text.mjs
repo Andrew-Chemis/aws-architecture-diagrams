@@ -53,6 +53,7 @@ ${lines.map(marker).join('\n')}
       .strong { font-weight: 700; }
       .from { text-anchor: start; }
       .to { text-anchor: end; }
+      .guard { fill: #C7162B; }
       .group { font-size: 13px; font-weight: 700; }
       .part { font-size: 15px; }
       .tagged { font-size: 11px; font-weight: 700; text-anchor: middle; }
