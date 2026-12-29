@@ -68,7 +68,7 @@ test('plumbing is counted, an unknown type is named, and no property value is pr
 test('the network section goes by routes, not by a subnet flag, and places what runs in a subnet', () => {
   const { stdout } = run(path.join(tmp, 'net.json'));
   assert.match(stdout, /AZ 1: Pub \(public\)/);
-  assert.match(stdout, /us-west-2b: Priv \(private\)/);
+  assert.match(stdout, /us-west-2b: Priv \(private(, no way out)?\)/);
   assert.match(stdout, /Svc runs in Priv/);
   assert.match(stdout, /Alb -> Svc \(load balancer\)/);
 });
@@ -83,7 +83,7 @@ test('SAM, AppSync, Cognito and Firehose declare connections too', () => {
     Hose: { Type: 'AWS::KinesisFirehose::DeliveryStream', Properties: { KinesisStreamSourceConfiguration: { KinesisStreamARN: get('Stream') }, ExtendedS3DestinationConfiguration: { BucketARN: get('Lake') } } },
   });
   const { stdout } = run(path.join(tmp, 'more.json'));
-  for (const line of ['Jobs -> Fn (triggers)', 'Fn -> Table (allowed)', 'Api -> Fn (data source)', 'Pool -> Fn (triggers)', 'Stream -> Hose (source)', 'Hose -> Lake (delivers to)'])
+  for (const line of ['Jobs -> Fn (triggers)', 'Fn -> Table (allowed by DynamoDBCrudPolicy)', 'Api -> Fn (data source)', 'Pool -> Fn (triggers)', 'Stream -> Hose (source)', 'Hose -> Lake (delivers to)'])
     assert.ok(stdout.includes(line), `${line}\n${stdout}`);
 });
 

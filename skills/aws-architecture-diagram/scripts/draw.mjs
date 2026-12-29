@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+// draw.mjs: turns a short layout file into a finished diagram: places it on a grid, routes and labels the lines, checks it, puts the icons in.
+//   draw.mjs <diagram.txt> [--drawio] [--dark]     writes diagram.src.svg, diagram.svg and diagram.png beside it
+// The format is in SKILL.md.
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { embed, drawio, fetchIcons, load, png, search, unalias } from './aws-icons.mjs';
+import { wide } from './layout.mjs';
+import { meets, placeLabels, route } from './route.mjs';
+
+const INK = '#232F3E', MUTED = '#5F6B7A';
+const COLORS = { ink: INK, blue: '#0972D3', purple: '#A21CAF', green: '#2E7D32', grey: MUTED, gray: MUTED };
+// kind: [icon, border, dash, fill]
+const GROUPS = {
+  cloud: ['AWS-Cloud-logo_32', INK], account: ['AWS-Account_32', '#E7157B'], region: ['Region_32', '#00A4A6', '3 3'], az: [null, '#00A4A6', '6 4'],
+  vpc: ['Virtual-private-cloud-VPC_32', '#8C4FFF'], public: ['Public-subnet_32', '#7AA116', null, '#F2F6E8'], private: ['Private-subnet_32', '#00A4A6', null, '#E6F6F7'],
+  sg: [null, '#DD344C'], asg: ['Auto-Scaling-group_32', '#ED7100', '6 4'], datacenter: ['Corporate-data-center_32', '#7D8998'], group: [null, '#7D8998', '6 4', '#F6F8FA'],
+};
+const ACTORS = { user: 'Res_User_48_Light', developer: 'Res_User_48_Light', users: 'Res_Users_48_Light', client: 'Res_Client_48_Light', internet: 'Res_Internet_48_Light', git: 'Res_Git-Repository_48_Light', github: 'Res_Git-Repository_48_Light',
+  nat: 'Res_Amazon-VPC_NAT-Gateway_48', igw: 'Res_Amazon-VPC_Internet-Gateway_48', endpoint: 'Res_Amazon-VPC_Endpoints_48', alb: 'Res_Elastic-Load-Balancing_Application-Load-Balancer_48', nlb: 'Res_Elastic-Load-Balancing_Network-Load-Balancer_48', rule: 'Res_Amazon-EventBridge_Rule_48',
+  mwaa: 'Arch_Amazon-Managed-Workflows-for-Apache-Airflow_48', airflow: 'Arch_Amazon-Managed-Workflows-for-Apache-Airflow_48' };
+
+const up = (v, m = 8) => Math.ceil(v / m) * m;
+
+export function read(text) {
+  const doc = { title: '', subtitle: '', notes: [], flows: [], items: new Map(), edges: [] }, open = [], errors = [];
+  text.split('\n').forEach((line, i) => {
+    const fail = (m) => errors.push(`line ${i + 1}: ${m}`);
+    const tokens = [...line.matchAll(/"([^"]*)"|[^\s"]+/g)].map((m) => ({ s: m[1] ?? m[0], quoted: m[1] !== undefined }));
+    const strings = tokens.filter((t) => t.quoted).map((t) => t.s), bare = tokens.filter((t) => !t.quoted).map((t) => t.s);
+    if (!tokens.length || tokens[0].s.startsWith('#')) return;
+    const [a, b, c] = bare;
+    if (a === '}') { if (!open.pop()) fail('a } with nothing open'); return; }
+    if (a === 'title' || a === 'subtitle') { doc[a] = strings[0] ?? line.trim().slice(a.length + 1); return; }
+    if (a === 'note') { doc.notes.push(strings[0] ?? line.trim().slice(5)); return; }
+    if (a === 'flow') {
+      const color = bare.slice(2).find((w) => COLORS[w]) ?? 'ink';
+      doc.flows.push({ id: b, name: strings[0] ?? b, color: COLORS[color], dash: bare.includes('dashed') ? '6 4' : bare.includes('dotted') ? '2 4' : null });
+      return;
+    }
+    if (['->', '<->', '<-'].includes(b)) {
+      const [from, to] = b === '<-' ? [c, a] : [a, c];
+      doc.edges.push({ from, to, both: b === '<->', flow: bare[3], lines: strings, line: i + 1 });
+      return;
+    }
+    if (!b) return fail(`cannot read "${line.trim()}"`);
+    if (doc.items.has(a)) return fail(`"${a}" is used twice`);
+    const [kind, icon] = b.split(':'), at = bare.find((w) => w.startsWith('@')), cells = at?.match(/^@(\d+)(?:-(\d+))?,(\d+)(?:-(\d+))?$/);
+    if (at && !cells) fail(`${at} is not a place; write @column,row or @1-2,3-4`);
+    const item = { id: a, type: kind === 'card' ? 'card' : GROUPS[kind] ? 'group' : 'node', kind, icon: kind === 'card' ? icon : GROUPS[kind] ? null : b, lines: strings, kids: [], parent: open.at(-1) ?? null, line: i + 1,
+      color: bare.slice(2).map((w) => COLORS[w]).find(Boolean) };
+    if (cells) { const [, c1, c2 = c1, r1, r2 = r1] = cells; item.cells = { c1: +c1, c2: +c2, r1: +r1, r2: +r2 }; }
+    doc.items.set(a, item);
+    item.parent?.kids.push(item);
+    if (bare.at(-1) === '{') { open.push(item); item.box = true; }
+    if (bare.at(-1) === '}') item.box = true;
+    if (item.type === 'group') item.box = true;
+    if (!item.lines.length) item.lines = item.type === 'node' ? [a] : [];
+  });
+  if (open.length) errors.push(`"${open.at(-1).id}" is never closed`);
+  if (!doc.flows.length) doc.flows.push({ id: '', name: '', color: INK, dash: null });
+  for (const e of doc.edges) {
+    for (const end of [e.from, e.to]) if (!doc.items.has(end)) errors.push(`line ${e.line}: nothing is called "${end}"`);
+    e.style = e.flow ? doc.flows.find((f) => f.id === e.flow) : doc.flows[0];
+    if (!e.style) errors.push(`line ${e.line}: no flow is called "${e.flow}"`);
+  }
+  const join = (list) => ({ c1: Math.min(...list.map((l) => l.c1)), c2: Math.max(...list.map((l) => l.c2)), r1: Math.min(...list.map((l) => l.r1)), r2: Math.max(...list.map((l) => l.r2)) });
+  const span = (item) => {
+    const all = [...item.kids.map(span), item.cells].filter(Boolean);
+    if (!all.length) { errors.push(`line ${item.line}: "${item.id}" has no place; add @column,row`); return null; }
+    return (item.cells = join(all));
+  };
+  for (const item of doc.items.values()) if (!item.parent) span(item);
+  const leaves = [...doc.items.values()].filter((i) => !i.box && i.cells);
+  leaves.forEach((a, i) => leaves.slice(i + 1).forEach((b) => {
+    if (a.cells.c1 <= b.cells.c2 && b.cells.c1 <= a.cells.c2 && a.cells.r1 <= b.cells.r2 && b.cells.r1 <= a.cells.r2) errors.push(`"${a.id}" and "${b.id}" share a place`);
+  }));
+  return { doc, errors };
+}
+
+const NAME = 13, SUB = 11, LINE = 15, PAD = 16;
+const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false; };
+
+/** Pixel places for everything: columns and rows as wide as what is in them, with room for the borders and labels between them. */
+function place(doc, extra, widen = new Map()) {
+  const items = [...doc.items.values()], boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
+  for (const i of leaves) {
+    i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : NAME, !k)));
+    const n = i.lines.length;
+    i.textH = n ? 68 + LINE * (n - 1) : 48; // of icon and text together
+    if (i.type === 'node' || i.icon) { i.w = up(Math.max(48, i.textW), 16); i.above = 24; i.below = 24 + (n ? 22 + LINE * (n - 1) + 2 : 0); }
+    else { i.w = up(i.textW, 16); i.above = i.below = up((LINE * n) / 2); }
+    if (i.type === 'card') { i.w += 32; i.above += i.icon ? 16 : 12; i.below += i.icon ? 14 : 12; i.above = up(i.above); i.below = up(i.below); }
+  }
+  for (const b of boxes) {
+    b.titleW = wide(b.lines[0] ?? '', NAME, true);
+    b.head = b.lines.length ? 40 + LINE * Math.max(0, b.lines.length - 1) : PAD;
+    if (b.kind === 'az') b.head = 32;
+    b.head = up(b.head);
+    for (const l of b.lines.slice(1)) b.titleW = Math.max(b.titleW, wide(l, SUB));
+  }
+  // How far a box reaches beyond its cells on one side: its own padding, outside that of every box in it that shares the side.
+  const apart = (a, b) => a.c1 > b.c2 || b.c1 > a.c2 || a.r1 > b.r2 || b.r1 > a.r2;
+  const memo = new Map();
+  const reach = (b, side) => {
+    const key = `${b.id} ${side}`;
+    if (!memo.has(key)) {
+      const inner = boxes.filter((o) => o !== b && o.cells[side] === b.cells[side] && !isIn(b, o) && (isIn(o, b) || (o.type === 'card' && b.type !== 'card' && !apart(o.cells, b.cells))));
+      memo.set(key, (side === 'r1' ? b.head : side === 'r2' && b.foot ? 32 : PAD) + Math.max(0, ...inner.map((o) => reach(o, side))));
+      // Groups side by side in one parent start and end level.
+      if (side[0] === 'r' && b.type !== 'card') for (const o of boxes) if (o !== b && o.parent === b.parent && o.type !== 'card' && o.cells[side] === b.cells[side]) memo.set(key, Math.max(memo.get(key), reach(o, side)));
+    }
+    return memo.get(key);
+  };
+  const track = (lo, hi, size, base) => {
+    const all = [...new Set(items.flatMap((i) => Array.from({ length: i.cells[hi] - i.cells[lo] + 1 }, (_, k) => i.cells[lo] + k)))].sort((a, b) => a - b);
+    const sized = new Map(); let at = 0;
+    all.forEach((t, k) => {
+      const lead = Math.max(0, ...boxes.filter((b) => b.cells[lo] === t).map((b) => reach(b, lo)));
+      const trail = k ? Math.max(0, ...boxes.filter((b) => b.cells[hi] === all[k - 1]).map((b) => reach(b, hi))) : 0;
+      if (k) at += up(trail + base(all[k - 1], t, trail + lead));
+      at += up(lead);
+      const [a, b] = size(t);
+      sized.set(t, { lo: at, axis: at + a, hi: at + a + b });
+      at += a + b;
+    });
+    return sized;
+  };
+  const text = (e) => Math.max(0, ...e.lines.map((l) => wide(l, SUB)));
+  const between = (e, hi, lo, a, b) => { const [p, q] = [doc.items.get(e.from).cells, doc.items.get(e.to).cells]; return (p[hi] === a && q[lo] === b) || (q[hi] === a && p[lo] === b); };
+  const same = (e, lo, hi) => { const [p, q] = [doc.items.get(e.from).cells, doc.items.get(e.to).cells]; return p[lo] <= q[hi] && q[lo] <= p[hi]; };
+  const across = (e, a, b) => between(e, 'c2', 'c1', a, b) && same(e, 'r1', 'r2'), down = (e, a, b) => between(e, 'r2', 'r1', a, b) && same(e, 'c1', 'c2');
+  let cols, rows;
+  for (let again = 0; again < 4; again++) {
+    cols = track('c1', 'c2', (c) => {
+      const w = Math.max(48, widen.get(c) ?? 0, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w));
+      return [up(w, 16) / 2, up(w, 16) / 2];
+    }, (a, b, borders) => {
+      const label = Math.max(0, ...doc.edges.filter((e) => across(e, a, b)).map(text));
+      const slack = borders ? 0 : [a, b].map((c) => { const w = Math.max(48, ...leaves.filter((l) => l.cells.c1 === c && l.cells.c2 === c).map((l) => l.w)); return leaves.some((l) => l.type === 'card' && l.cells.c1 === c) ? 0 : (w - 48) / 2; }).reduce((x, y) => x + y);
+      return Math.max(borders ? 32 : 40, label ? label + 36 - slack : 0) + extra;
+    });
+    let grew = false;
+    for (const b of boxes) { // a title must fit in its box
+      const have = cols.get(b.cells.c2).hi - cols.get(b.cells.c1).lo + reach(b, 'c1') + reach(b, 'c2'), need = b.titleW + 64;
+      if (need > have) { const c = b.cells.c2, t = cols.get(c); widen.set(c, t.hi - t.lo + need - have); grew = true; }
+    }
+    if (!grew) break;
+  }
+  rows = track('r1', 'r2', (r) => {
+    const here = leaves.filter((l) => l.cells.r1 === r && l.cells.r2 === r);
+    return [up(Math.max(24, ...here.map((l) => l.above))), up(Math.max(24, ...here.map((l) => l.below)))];
+  }, (a, b, borders) => Math.max(borders ? 24 : 32, ...doc.edges.filter((e) => down(e, a, b) && e.lines.length).map((e) => e.lines.length * 14 + 28)) + extra);
+
+  for (const l of leaves) {
+    const { c1, c2, r1, r2 } = l.cells, [x0, x1] = [cols.get(c1).lo, cols.get(c2).hi];
+    l.cx = c1 === c2 ? cols.get(c1).axis : l.type === 'card' ? (x0 + x1) / 2 : up((x0 + x1) / 2);
+    l.cy = r1 === r2 ? rows.get(r1).axis : up((rows.get(r1).axis + rows.get(r2).axis) / 2);
+    if (l.type === 'card') {
+      const w = c1 === c2 ? Math.max(...leaves.filter((o) => o.type === 'card' && o.cells.c1 === c1 && o.cells.c2 === c1).map((o) => o.w)) : x1 - x0;
+      l.rect = { x0: l.cx - w / 2, x1: l.cx + w / 2, y0: r1 === r2 ? l.cy - l.above : rows.get(r1).lo, y1: r1 === r2 ? l.cy + l.below : rows.get(r2).hi };
+      l.axis = l.cy; // lines meet a tall card at the level of its row, and what it says is in its middle
+      if (r1 !== r2) l.cy = up((l.rect.y0 + l.rect.y1 + (l.icon ? 48 - l.textH : 0)) / 2, 4);
+    }
+  }
+  for (const b of boxes) {
+    const { c1, c2, r1, r2 } = b.cells;
+    b.rect = { x0: cols.get(c1).lo - reach(b, 'c1'), x1: cols.get(c2).hi + reach(b, 'c2'), y0: rows.get(r1).lo - reach(b, 'r1'), y1: rows.get(r2).hi + reach(b, 'r2') };
+  }
+  // A card with only plain cards in it closes up to them, unless one beside it has to stay level.
+  for (const b of boxes.filter((o) => o.type === 'card' && o.kids.length && o.kids.every((i) => i.rect && !i.box))) {
+    if (!boxes.some((o) => o !== b && o.type === 'card' && o.cells.r2 === b.cells.r2)) b.rect.y1 = Math.min(b.rect.y1, Math.max(...b.kids.map((i) => i.rect.y1)) + PAD);
+  }
+  const seen = [...items.filter((i) => i.rect).map((i) => i.rect), ...leaves.map((l) => ({ x0: l.cx - l.w / 2, x1: l.cx + l.w / 2, y0: l.cy - l.above, y1: l.cy + l.below }))];
+  const top = 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
+  const dx = 40 - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
+  for (const i of items) {
+    if (i.cx !== undefined) { i.cx += dx; i.cy += dy; if (i.axis !== undefined) i.axis += dy; }
+    if (i.rect) i.rect = { x0: i.rect.x0 + dx, x1: i.rect.x1 + dx, y0: i.rect.y0 + dy, y1: i.rect.y1 + dy };
+  }
+  for (const b of boxes) { b.title = null; b.cards = b.type === 'card' ? [] : items.filter((i) => i.type === 'card' && !isIn(i, b) && !isIn(b, i)).map((i) => i.rect); }
+  // A title that a card covers everywhere gets room beside the card, where the box has a column of its own there.
+  let grew = false;
+  for (const b of boxes) {
+    // One that went to the bottom gets a strip of its own there.
+    if (titleBox(b).low && !b.foot && b.kids.some((i) => i.cells.r2 === b.cells.r2)) { b.foot = true; grew = true; }
+    if (!b.title.hidden) continue;
+    const c = b.cells.c2, t = cols.get(c), over = b.cards.filter((o) => meets(o, b.rect)), need = Math.max(...over.map((o) => o.x1)) + 8 - b.title.x0;
+    if (over.every((o) => o.x1 < b.rect.x1 - 2 * PAD) && need > 0) { widen.set(c, Math.max(widen.get(c) ?? 0, t.hi - t.lo + need)); grew = true; }
+  }
+  if (grew && !widen.again) { widen.again = true; return place(doc, extra, widen); }
+  return { items, boxes, leaves, right: Math.max(...seen.map((s) => s.x1)) + dx, bottom: Math.max(...seen.map((s) => s.y1)) + dy };
+}
+
+const iconBox = (n) => ({ x0: n.cx - 24, y0: n.cy - 24, x1: n.cx + 24, y1: n.cy + 24 });
+const textBox = (n) => ({ x0: n.cx - n.textW / 2, y0: n.cy + 28, x1: n.cx + n.textW / 2, y1: n.cy + 44 + LINE * (n.lines.length - 1) });
+/** Where a box's title goes: top left, or top right or bottom left where a card or a line is in the way. */
+function titleBox(b, lines = []) {
+  if (b.title && !lines.length) return b.title;
+  const { x0, y0, x1, y1 } = b.rect;
+  if (b.head <= PAD) return (b.title = { x0, y0, x1: x0, y1: y0, side: 'start' });
+  const w = b.titleW + 20 + (b.type === 'group' && GROUPS[b.kind][0] ? 32 : 0), h = b.head - 8, spots = [{ x0, y0, x1: x0 + (b.type === 'card' && b.icon ? w + 32 : w), y1: y0 + h, side: 'start' }, { x0: x1 - w, y0, x1, y1: y0 + h, side: 'end' }, { x0, y0: y1 - h, x1: x0 + w, y1, side: 'start', low: true }];
+  const free = spots.find((s) => ![...(b.cards || []), ...lines].some((c) => meets(s, c)));
+  return (b.title = free ?? { ...spots[1], hidden: true });
+}
+
+/** Where a line may leave or reach an item, one step clear of it. dir: 0 right, 1 down, 2 left, 3 up. */
+function ports(i) {
+  if (i.type === 'node') {
+    const low = up((i.lines.length ? textBox(i).y1 : i.cy + 26) + 6);
+    return [0, -16, 16].flatMap((o) => [
+      { x: i.cx + 32, y: i.cy + o, dir: 0, cost: o ? 3 : 0 }, { x: i.cx - 32, y: i.cy + o, dir: 2, cost: o ? 3 : 0 },
+      { x: i.cx + o, y: i.cy - 32, dir: 3, cost: o ? 3 : 0 }, { x: i.cx + o, y: low, dir: 1, cost: o ? 4 : 1 },
+    ]);
+  }
+  const { x0, y0, x1, y1 } = i.rect, out = [];
+  const [mx, my] = [up((x0 + x1) / 2), i.axis ?? up((y0 + y1) / 2)];
+  const slack = i.box || i.cells.r1 !== i.cells.r2 || i.cells.c1 !== i.cells.c2 ? 240 : 32; // a small card is met in the middle, a long one anywhere
+  for (let x = up(x0 + 16); x <= x1 - 16; x += 8) { const cost = Math.abs(x - mx) / slack; out.push({ x, y: y0 - 8, dir: 3, cost }, { x, y: y1 + 8, dir: 1, cost }); }
+  for (let y = up(y0 + 16); y <= y1 - 16; y += 8) { const cost = Math.abs(y - my) / slack; out.push({ x: x0 - 8, y, dir: 2, cost }, { x: x1 + 8, y, dir: 0, cost }); }
+  return out;
+}
+
+function lay(doc) {
+  let best;
+  for (const extra of [0, 16, 32]) {
+    const p = place(doc, extra), { boxes, leaves } = p;
+    const edges = doc.edges.map((e) => ({ ...e, a: doc.items.get(e.from), b: doc.items.get(e.to) }));
+    for (const e of edges) e.ports = [ports(e.a), ports(e.b)];
+    const things = leaves.flatMap((l) => (l.type === 'card' ? [grow(l.rect, 7)] : [grow(iconBox(l), 7), grow(textBox(l), 5)]));
+    const headed = boxes.filter((b) => b.head > PAD), body = (i) => i.rect ?? iconBox(i);
+    const holds = (e, b) => isIn(e.a, b) || isIn(e.b, b);
+    // Lines pay to run through a group's title, which can move out of their way; where it can't, a second round keeps them off it.
+    let paths, titles, firm = headed.filter((b) => b.type === 'card');
+    for (let round = 0; round < 2; round++) {
+    titles = headed.map((b) => titleBox(b));
+    paths = route({
+      width: p.right + 40, height: p.bottom + 24, edges, borders: boxes.map((b) => b.rect),
+      solid: (e) => [...things, ...firm.map((b) => titleBox(b)), ...boxes.filter((b) => b === e.a || b === e.b || (b.type === 'card' && !holds(e, b))).map((b) => grow(b.rect, b === e.a || b === e.b ? 7 : 4))],
+      foreign: (e) => [...titles, ...boxes.filter((b) => b.type !== 'card' && !holds(e, b) && !meets(body(e.a), b.rect) && !meets(body(e.b), b.rect)).map((b) => b.rect)],
+    });
+      const strips = paths.filter(Boolean).flatMap((pts) => pts.slice(1).map((q, i) => ({ x0: Math.min(q[0], pts[i][0]), x1: Math.max(q[0], pts[i][0]), y0: Math.min(q[1], pts[i][1]), y1: Math.max(q[1], pts[i][1]) })));
+      const stuck = headed.filter((b) => !firm.includes(b) && titleBox(b, [...strips, ...things]).hidden);
+      titles = headed.map((b) => titleBox(b));
+      if (!stuck.length) break;
+      if (!round) { for (const b of stuck) b.title = null; firm = [...firm, ...stuck]; }
+    }
+    const lost = edges.filter((_, k) => !paths[k]);
+    const drawn = edges.map((e, k) => ({ ...e, pts: paths[k] })).filter((e) => e.pts);
+    const labelled = drawn.filter((e) => e.lines.length).map((e) => Object.assign(e, { w: Math.max(...e.lines.map((l) => wide(l, SUB))) + 2, h: e.lines.length * 14 - 2 }));
+    const spots = placeLabels(labelled, {
+      busy: [...leaves.flatMap((l) => (l.type === 'card' ? [l.rect] : [iconBox(l), textBox(l)])), ...titles], lines: drawn.map((e) => e.pts), borders: boxes.map((b) => b.rect),
+    });
+    labelled.forEach((e, k) => { e.spot = spots[k]; });
+    const tight = labelled.filter((e) => e.spot.hits);
+    const score = lost.length * 100 + tight.length;
+    if (!best || score < best.score) best = { ...p, drawn, lost, tight, score };
+    if (!score) break;
+  }
+  return best;
+}
+const grow = (b, d) => ({ x0: b.x0 - d, y0: b.y0 - d, x1: b.x1 + d, y1: b.y1 + d });
+
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
+
+/** A path through the corners with rounded elbows, its ends drawn 4px closer to what they belong to. */
+function pathOf(pts) {
+  const p = pts.map((q) => [...q]);
+  for (const [i, j] of [[0, 1], [p.length - 1, p.length - 2]]) { p[i][0] += 4 * Math.sign(pts[i][0] - pts[j][0]); p[i][1] += 4 * Math.sign(pts[i][1] - pts[j][1]); }
+  let d = `M${p[0].join(' ')}`;
+  for (let i = 1; i < p.length; i++) {
+    const [a, b, c] = [p[i - 1], p[i], p[i + 1]], level = a[1] === b[1], k = level ? 0 : 1;
+    if (!c) { d += ` ${level ? 'H' : 'V'}${b[k]}`; break; }
+    const r = Math.min(8, Math.floor(Math.min(Math.abs(b[k] - a[k]), Math.abs(c[1 - k] - b[1 - k])) / 8) * 4);
+    const s = [...b], e = [...b];
+    s[k] -= r * Math.sign(b[k] - a[k]); e[1 - k] += r * Math.sign(c[1 - k] - b[1 - k]);
+    d += ` ${level ? 'H' : 'V'}${s[k]} Q${b.join(' ')} ${e.join(' ')}`;
+  }
+  return d;
+}
+
+export function svg(doc, laid, iconOf, mainColor) {
+  const out = [], { boxes, leaves, drawn } = laid;
+  const used = doc.flows.map((f, k) => ({ ...f, k })).filter((f) => drawn.some((e) => e.style.id === f.id));
+  const legend = used.filter((f) => f.name), text = (cls, x, y, s, more = '') => out.push(`  <text class="${cls}" x="${x}" y="${y}"${more}>${esc(s)}</text>`);
+  let W = up(Math.max(laid.right + 40, 80 + wide(doc.title, 20, true), 80 + wide(doc.subtitle, 13), 640)), H = laid.bottom + 24;
+  // Legend rows, as many as fit the width, and the notes under them.
+  const rows = [[]]; let x = 40;
+  for (const f of legend) { const w = up(48 + wide(f.name, 12) + 32); if (x + w > W - 40) { rows.push([]); x = 40; } rows.at(-1).push({ f, x }); x += w; }
+  const legendY = H + 16; if (legend.length) H = legendY + 24 * (rows.length - 1) + 16;
+  const notes = doc.notes.flatMap((n) => wrap(n, W - 80)); const notesY = H + 16; if (notes.length) H = notesY + 18 * (notes.length - 1) + 8;
+  H = up(H + 24);
+  const rect = (b, cls, fill, stroke, dash) => out.push(`  <rect${cls ? ` class="${cls}" rx="6"` : ''} x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="${fill}" stroke="${stroke}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`);
+
+  const depth = (b) => (b.parent ? depth(b.parent) + 1 : 0);
+  const order = boxes.toSorted((a, b) => (a.type === 'card') - (b.type === 'card') || depth(a) - depth(b));
+  for (const b of order) {
+    const [icon, stroke, dash, fill] = b.type === 'card' ? [b.icon && iconOf(b), b.color ?? (b.icon ? mainColor(iconOf(b)) : '#7D8998'), null, '#FFFFFF'] : GROUPS[b.kind];
+    rect(b.rect, b.type === 'card' ? 'card' : '', fill ?? 'none', b.color ?? stroke, dash);
+    const at = titleBox(b), pad = icon ? 40 : 12;
+    if (icon) out.push(`  <aws-icon name="${icon}" x="${at.side === 'end' ? at.x1 - 32 : at.x0}" y="${at.low ? at.y1 - 32 : at.y0}" size="32"/>`);
+    const tx = at.side === 'end' ? at.x1 - pad : at.x0 + pad;
+    b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : 21) + LINE * k, l, at.side === 'end' ? ' text-anchor="end"' : ''));
+  }
+  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
+  for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${e.from} -> ${e.to}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a${doc.flows.indexOf(e.style)})"` : ''}/>`);
+  for (const e of drawn.filter((q) => q.spot)) {
+    const { box: b, anchor } = e.spot, lx = anchor === 'middle' ? (b.x0 + b.x1) / 2 : anchor === 'end' ? b.x1 : b.x0;
+    e.lines.forEach((l, k) => text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, b.y0 + 10 + 14 * k, l, ` fill="${e.style.color}"`));
+  }
+  for (const n of leaves) {
+    if (n.icon) out.push(`  <aws-icon name="${iconOf(n)}" x="${n.cx - 24}" y="${n.cy - 24}" size="48"/>`);
+    const y = n.icon ? n.cy + 40 : n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
+    n.lines.forEach((l, k) => text(k ? 'sub' : 'name', n.cx, y + LINE * k + (k && n.icon ? 1 : 0), l));
+  }
+  rows.flatMap((row, r) => row.map(({ f, x: lx }) => {
+    out.push(`  <path class="edge f${f.k}" d="M${lx} ${up(legendY + 24 * r, 4)} H${lx + 40}"/>`);
+    text('legend', lx + 48, up(legendY + 24 * r, 4) + 4, f.name);
+  }));
+  notes.forEach((n, k) => text('legend', 40, notesY + 4 + 18 * k, n));
+  const head = [];
+  if (doc.title) head.push(`  <text class="title" x="40" y="48">${esc(doc.title)}</text>`);
+  if (doc.subtitle) head.push(`  <text class="subtitle" x="40" y="${doc.title ? 70 : 48}">${esc(doc.subtitle)}</text>`);
+  const marker = (f, k) => `    <marker id="a${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="${f.color}"/></marker>`;
+  const says = drawn.map((e) => `${e.a.lines[0] ?? e.from} to ${e.b.lines[0] ?? e.to}${e.lines.length ? ` (${e.lines.join(' ')})` : ''}`).join('; ');
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+  <title>${esc(doc.title || 'AWS architecture')}</title>
+  <desc>${esc(`${doc.subtitle ? `${doc.subtitle}. ` : ''}${says || doc.title}`)}</desc>
+  <defs>
+${doc.flows.map(marker).join('\n')}
+    <style>
+      .title { font-size: 20px; font-weight: 700; fill: ${INK}; }
+      .subtitle { font-size: 13px; fill: ${MUTED}; }
+      .name { font-size: ${NAME}px; font-weight: 700; fill: ${INK}; text-anchor: middle; }
+      .sub { font-size: ${SUB}px; fill: ${MUTED}; text-anchor: middle; }
+      .elabel { font-size: ${SUB}px; text-anchor: middle; }
+      .from { text-anchor: start; }
+      .to { text-anchor: end; }
+      .group { font-size: ${NAME}px; font-weight: 700; fill: ${INK}; }
+      .more { font-size: ${SUB}px; font-weight: 400; fill: ${MUTED}; }
+      .legend { font-size: 12px; fill: ${MUTED}; }
+      .edge { fill: none; stroke-width: 1.5; }
+${doc.flows.map((f, k) => `      .f${k} { stroke: ${f.color}; marker-end: url(#a${k});${f.dash ? ` stroke-dasharray: ${f.dash};` : ''} }`).join('\n')}
+    </style>
+  </defs>
+  <rect width="${W}" height="${H}" fill="#FFFFFF"/>
+${[...head, ...out].join('\n')}
+</svg>
+`;
+}
+
+function wrap(s, width) {
+  const lines = [''];
+  for (const w of s.split(' ')) { const next = `${lines.at(-1)} ${w}`.trim(); if (wide(next, 12) > width) lines.push(w); else lines[lines.length - 1] = next; }
+  return lines;
+}
+
+/** Icon names for the short words of a layout file, and the words that match nothing. */
+function icons(doc, index, aliases) {
+  const names = new Map(), errors = [];
+  for (const i of doc.items.values()) {
+    if (!i.icon) continue;
+    const word = i.icon.toLowerCase(), known = index[i.icon] ? i.icon : ACTORS[word];
+    const hits = known ? [known] : search(index, unalias(word, aliases)).concat(search(index, word.split(/[-_]/).map((w) => unalias(w, aliases)).join(' ')));
+    const name = hits.find((h) => !/_Dark$/.test(h));
+    if (name && index[name]) names.set(i, name);
+    else errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find`);
+  }
+  return { names, errors };
+}
+
+async function main(args) {
+  const input = args.find((a) => !a.startsWith('--')), die = (m) => { console.error(m); process.exit(1); };
+  if (!input) die('usage: draw.mjs <diagram.txt> [--drawio] [--dark]');
+  const { doc, errors } = read(fs.readFileSync(input, 'utf8'));
+  await fetchIcons(false);
+  const index = load();
+  let aliases = {};
+  try { ({ aliases } = JSON.parse(fs.readFileSync(new URL('../aws.pack.json', import.meta.url), 'utf8'))); } catch { /* the script works alone */ }
+  const found = icons(doc, index, aliases);
+  errors.push(...found.errors);
+  if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
+  const laid = lay(doc);
+  if (laid.lost.length) die(`${input}: no way through for\n- ${laid.lost.map((e) => `line ${e.line}: ${e.from} to ${e.to}`).join('\n- ')}\nMove one end, or leave an empty column or row beside it.`);
+  // The colour of a service's own tile, for the border of its card.
+  const mainColor = (name) => fs.readFileSync(index[name], 'utf8').match(/fill="(#[\dA-Fa-f]{6})"/)?.[1].toUpperCase().replace('#FFFFFF', INK) ?? INK;
+  const base = input.replace(/\.[^.\\/]+$/, ''), flags = { dark: args.includes('--dark'), allowIds: args.includes('--allow-ids') };
+  fs.writeFileSync(`${base}.src.svg`, svg(doc, laid, (i) => found.names.get(i), mainColor));
+  if (laid.tight.length) console.log(`tight: ${laid.tight.map((e) => `the label of ${e.from} to ${e.to}`).join(', ')}`);
+  embed(`${base}.src.svg`, `${base}.svg`, flags);
+  if (args.includes('--drawio')) drawio(`${base}.src.svg`, `${base}.drawio`, flags);
+  await png(`${base}.svg`, `${base}.png`);
+}
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });

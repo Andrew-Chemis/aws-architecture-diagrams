@@ -2,7 +2,7 @@
 // compare.mjs: is a diagram still true, and what moved?
 //   compare.mjs <diagram.src.svg> <template.json | template.yaml | cdk.out>...   the diagram against its templates; exits 1 when they disagree
 //   compare.mjs <old.src.svg> <new.src.svg>                                      what an update added, removed, renamed and moved
-// An icon says what it stands for with from="Orders" (the inventory's name; several with commas). What was left out on purpose
+// An icon or a box says what it stands for with from="Orders" (the inventory's name; several with commas). What was left out on purpose
 // goes in a comment in the source: <!-- left out: AssetBucket, Worker -> AuditLog -->
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); retur
 
 /** A diagram against its templates: `problems` are disagreements, `notes` are for a person to judge, and the counts score a drawing. */
 export function againstTemplates(file, inputs) {
-  const { nodes, edges, comments } = open(file);
+  const { nodes: icons, boxes, edges, comments } = open(file), nodes = [...icons, ...boxes];
   const sys = readSystem(inputs);
   const nodeKeys = [...sys.all.keys()].filter(sys.isNode);
   const any = Map.groupBy(sys.all.keys(), sys.label); // a gateway or a subnet may be named too
@@ -39,7 +39,10 @@ export function againstTemplates(file, inputs) {
   for (const name of leftOut) if (!name.split('->').every((x) => any.has(x.trim()))) notes.push(`"left out" names ${name}, which is not in the templates`);
 
   const drawn = edges.filter((e) => tied.has(e.from) && tied.has(e.to) && e.from !== e.to);
-  const has = (a, b) => drawn.some((e) => tied.get(e.from).has(a) && tied.get(e.to).has(b));
+  // A thing drawn inside another's box is shown as its part, with no arrow.
+  const holds = ({ area: o }, n) => { const i = n.area ?? { x0: n.x, y0: n.y, x1: n.x + n.s, y1: n.y + n.s }; return o && i !== o && i.x0 >= o.x0 && i.x1 <= o.x1 && i.y0 >= o.y0 && i.y1 <= o.y1; };
+  const nested = [...tied].flatMap(([o, a]) => [...tied].filter(([n]) => n !== o && holds(o, n)).map(([, b]) => [a, b]));
+  const has = (a, b) => nested.some(([o, i]) => (o.has(a) && i.has(b)) || (o.has(b) && i.has(a))) || drawn.some((e) => tied.get(e.from).has(a) && tied.get(e.to).has(b));
   let expected = 0, found = 0;
   for (const [e, why] of sys.edges) {
     const [a, b] = e.split('\0\0');

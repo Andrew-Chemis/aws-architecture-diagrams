@@ -34,9 +34,17 @@ test('an edge through an icon is a problem, and a crossing is a note', () => {
   assert.deepEqual(seen, { problems: [], notes: ['A to B crosses C to D'] });
 });
 
-test('a whole system may pass 12 nodes, and 45 is the most for one sheet', () => {
+test('45 things is the most for one picture', () => {
   const icons = (n) => Array.from({ length: n }, (_, i) => icon(`N${i}`, 4 + (i % 12) * 76, 4 + Math.floor(i / 12) * 76));
-  assert.deepEqual(check({ icons: icons(12) }).notes, []);
-  assert.match(check({ icons: icons(13) }).notes.join(), /over 12 is for a whole system/);
+  assert.deepEqual(check({ icons: icons(45) }).notes, []);
   assert.match(check({ icons: icons(46) }).notes.join(), /over 45, split the picture/);
+});
+
+test('a card hides the borders behind it, and no line runs through one it has no business with', () => {
+  const card = (what, ...at) => ({ ...group(what, ...at), card: true, spans: true });
+  const zones = [group('zone 1', 80, 40, 400, 200), group('zone 2', 80, 260, 400, 200)];
+  assert.deepEqual(check({ groups: [...zones, card('balancer', 120, 100, 120, 300)], icons: [icon('ALB', 156, 226)] }).problems, []);
+  assert.match(check({ groups: zones, icons: [icon('ALB', 156, 226)] }).problems.join(), /ALB crosses the border of zone 1/);
+  const seen = check({ groups: [card('balancer', 200, 100, 120, 300)], icons: [icon('A', 40, 200), icon('B', 400, 200)], edges: [edge('A to B', [92, 224], [396, 224])] });
+  assert.deepEqual(seen.problems, ['A to B passes through balancer and has no end there']);
 });

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { box, GROUP_REACH, layout, near, NODE_REACH, segment } from './layout.mjs';
+import { box, GROUP_REACH, layout, near, NODE_REACH, segment, wide } from './layout.mjs';
 
 const PAGE = 'https://aws.amazon.com/architecture/icons/';
 const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aws-architecture-icons');
@@ -34,7 +34,7 @@ const get = (url) => fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' } }).ca
 });
 
 // Downloads once. Later runs use the local copy and touch no network; `fetch --update` looks for a newer release.
-async function fetchIcons(update) {
+export async function fetchIcons(update) {
   let zip = process.env.AWS_ICONS_ZIP; // a package the person downloaded by hand
   const have = iconsDir();
   if (process.env.AWS_ICONS_DIR && !fs.existsSync(have)) die(`AWS_ICONS_DIR is ${have}, which does not exist.`);
@@ -154,33 +154,49 @@ const segments = (pts) => pts.slice(1).map((q, k) => segment(pts[k], q));
 const isPaper = (i, W, H) => i.tag === 'rect' && !(Number(i.a.x) > 0) && !(Number(i.a.y) > 0) && parseFloat(i.a.width) >= W && parseFloat(i.a.height) >= H;
 
 // What a diagram says: its icons as nodes with the text under them, and which node each edge runs from and to.
-// A centred text whose baseline is within 40px under an icon, on its axis, is that node's label.
+// A centred text whose baseline is within 56px under an icon, on its axis, is that node's label: a name and up to two lines.
+// An edge may also end at a box. The box stands for what its own from="…" says, or the icon in its corner, or the one icon in it.
 export function structure({ items, look }) {
   const nodes = items.filter((i) => i.tag === 'aws-icon')
     .map((it) => ({ it, x: +it.a.x, y: +it.a.y, s: +it.a.size, labels: [], from: list(it.a.from), shown: it.a.name }));
-  for (const t of items.filter((i) => i.tag === 'text' && look(i.a)['text-anchor'] === 'middle')) {
+  for (const t of items.filter((i) => i.tag === 'text' && look(i.a)['text-anchor'] === 'middle' && !/\belabel\b/.test(i.a.class))) {
     const tx = +t.a.x, ty = +t.a.y;
-    nodes.find((n) => Math.abs(n.x + n.s / 2 - tx) <= 2 && ty > n.y + n.s && ty <= n.y + n.s + 40)?.labels.push(t);
+    nodes.find((n) => Math.abs(n.x + n.s / 2 - tx) <= 2 && ty > n.y + n.s && ty <= n.y + n.s + 56)?.labels.push(t);
   }
   for (const n of nodes) if (n.labels.length) n.shown = n.labels.map((t) => t.text).join(', ');
-  const at = (p) => nodes.find((n) => near(p, box(n.x, n.y, n.s, n.s), NODE_REACH));
+  // A line may also end under a node's last line of text.
+  const under = (n, [x, y]) => n.labels.length && Math.abs(x - n.x - n.s / 2) <= n.s / 2 && y > n.y + n.s && y <= Math.max(...n.labels.map((t) => +t.a.y)) + NODE_REACH + 4;
+  const at = (p) => nodes.find((n) => near(p, box(n.x, n.y, n.s, n.s), NODE_REACH)) ?? nodes.find((n) => under(n, p));
+  const boxes = [];
+  for (const it of items.filter((i) => i.tag === 'rect' && ![undefined, 'none'].includes(look(i.a).stroke))) {
+    const area = box(+it.a.x, +it.a.y, +it.a.width, +it.a.height), from = list(it.a.from);
+    const held = nodes.filter((n) => near([n.x, n.y], area, 0) && near([n.x + n.s, n.y + n.s], area, 0));
+    const corner = held.find((n) => n.x === area.x0 && n.y === area.y0);
+    if (corner && !from.length) corner.area = area;
+    boxes.push({ area, node: from.length ? { it, area, x: area.x0, y: area.y0, labels: [], from, shown: from.join(', ') } : corner ?? (held.length === 1 ? held[0] : undefined) });
+  }
+  boxes.sort((a, b) => (a.area.x1 - a.area.x0) * (a.area.y1 - a.area.y0) - (b.area.x1 - b.area.x0) * (b.area.y1 - b.area.y0));
+  const atBox = ([x, y]) => boxes.find(({ area: b }) => near([x, y], b, GROUP_REACH) && !(x > b.x0 + GROUP_REACH && x < b.x1 - GROUP_REACH && y > b.y0 + GROUP_REACH && y < b.y1 - GROUP_REACH))?.node;
   const lines = items.filter((i) => i.tag === 'path' || i.tag === 'line').map((it) => ({ it, pts: edgePoints(it.tag, it.a) })).filter((e) => e.pts.length > 1);
-  for (const e of lines) Object.assign(e, { segs: segments(e.pts), from: at(e.pts[0]), to: at(e.pts.at(-1)) });
+  for (const e of lines) Object.assign(e, { segs: segments(e.pts), from: at(e.pts[0]) ?? atBox(e.pts[0]), to: at(e.pts.at(-1)) ?? atBox(e.pts.at(-1)) });
   // A branch that ends on another edge goes where that edge goes, and one that starts there comes from where it comes.
   const branch = (e, side, p) => lines.find((o) => o !== e && o[side] && o.segs.some((s) => near(p, s.box, 4)))?.[side];
   const edges = lines.map((e) => ({ ...e, from: e.from ?? branch(e, 'from', e.pts[0]), to: e.to ?? branch(e, 'to', e.pts.at(-1)) }));
-  return { nodes, at, edges };
+  return { nodes, boxes: boxes.map((b) => b.node).filter((n) => n?.it.tag === 'rect'), at, edges };
 }
 
 /** What makes two nodes the same one by what they stand for, whatever they are called; null when the source does not say. */
 export const fromKey = (n) => (n.from.length ? `from ${n.from.toSorted().join()}` : null);
 
-// The dark form of a source: the skill's three neutrals swapped, and the general and AWS Cloud icons in their dark files.
+// The dark form of a source: the skill's neutrals, flow colours and tints swapped, and the general and AWS Cloud icons in their dark files.
 function source(input, dark) {
   const src = fs.readFileSync(input, 'utf8');
   if (!dark) return src;
-  const swap = { '#232F3E': '#E6E6E6', '#5F6B7A': '#9A9A9A', '#FFFFFF': '#161616' };
-  const out = src.replace(/#(?:232F3E|5F6B7A|FFFFFF)\b/gi, (c) => swap[c.toUpperCase()])
+  const swap = {
+    '#232F3E': '#E6E6E6', '#5F6B7A': '#9A9A9A', '#FFFFFF': '#161616',
+    '#0972D3': '#75B7F0', '#A21CAF': '#E39BEE', '#2E7D32': '#7CCB82', '#F2F6E8': '#1F2616', '#E6F6F7': '#12282A', '#F6F8FA': '#20242A',
+  };
+  const out = src.replace(/#[\dA-F]{6}\b/gi, (c) => swap[c.toUpperCase()] ?? c)
     .replace(/(<aws-icon\b[^>]*\bname=["'])([^"']+)/g, (_, lead, name) => lead + name.replace(/_Light$/, '_Dark').replace(/^(AWS-Cloud(?:-logo)?_32)$/, '$1_Dark'));
   if (parse(out).paper?.toUpperCase() !== '#161616') die(`--dark swaps the skill's default paper, ink and muted; ${input} has colours of its own, so write its dark colours into a copy instead.`);
   return out;
@@ -220,7 +236,7 @@ function privateText({ items, raw, comments, title, desc }, labels) {
 }
 
 // The source as the shapes layout.mjs checks, with the problems met on the way: what is missing, off the grid or not readable.
-// Text width is estimated from the character count, a little narrow, so what it reports is a real collision.
+// Text is measured as Helvetica or Arial, the first fonts a drawing names.
 function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
   const found = { icons: [], groups: [], labels: [], edges: [], masks: [], dots: [], page: box(0, 0, W, H), paper };
   const problems = [];
@@ -230,11 +246,12 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
       const [x, y, s] = [+a.x, +a.y, +a.size], what = a.name || 'an icon with no name';
       if (![x, y, s].every(Number.isFinite)) return problems.push(`${what}: x, y and size are required`);
       if (offGrid(x, y, s)) problems.push(`${what}: x=${x} y=${y} size=${s} is off the 4px grid`);
-      if (/^(Arch|Res)_/.test(what) && s !== 48 && s !== 64) problems.push(`${what}: service and resource icons render at 48 or 64`);
+      const heads = s === 32 && found.groups.some((g) => g.box.x0 === x && g.box.y0 === y); // a service that names a box, as a group icon does
+      if (/^(Arch|Res)_/.test(what) && s !== 48 && s !== 64 && !heads) problems.push(`${what}: service and resource icons render at 48 or 64, or at 32 in the top-left corner of a box`);
       const onVpcBorder = /^Res_Amazon-VPC_(Internet-Gateway|VPN-Gateway|Endpoints)_/.test(what);
-      found.icons.push({ what, corner: !/^(Arch|Res)[_-]/.test(what), onVpcBorder, box: box(x, y, s, s) });
+      found.icons.push({ what, corner: heads || !/^(Arch|Res)[_-]/.test(what), onVpcBorder, box: box(x, y, s, s) });
     },
-    rect(a, c) {
+    rect(a, c, cls) {
       const [x, y, w, h] = [+a.x, +a.y, +a.width, +a.height];
       if (!c.stroke || c.stroke === 'none') { // no border: a mask when it is drawn after an edge, so it can hide one
         if (found.edges.length) found.masks.push({ box: box(x, y, w, h) });
@@ -242,9 +259,10 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
       }
       if (![x, y, w, h].every(Number.isFinite)) return problems.push('a group <rect> needs x, y, width and height');
       if (offGrid(x, y, w, h)) problems.push(`group at ${x},${y} (${w}x${h}) is off the 4px grid`);
-      const stroke = c.stroke.toUpperCase();
+      const stroke = c.stroke.toUpperCase(), card = cls.includes('card');
+      if (card && (!c.fill || c.fill === 'none')) problems.push(`the card at ${x},${y} needs a fill: it hides the borders behind it`);
       // The VPC's purple; and the orange of Auto Scaling and red of security groups, which AWS draws across subnets.
-      found.groups.push({ what: `the group at ${x},${y}`, isVpc: stroke === '#8C4FFF', spans: ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
+      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', spans: ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
     },
     circle(a) {
       found.dots.push({ what: `the circle at ${a.cx},${a.cy}`, box: box(a.cx - a.r, a.cy - a.r, 2 * a.r, 2 * a.r) });
@@ -252,14 +270,14 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
     text(a, c, cls, { text, lines }) {
       if (lines) return problems.push(`"${text}" uses <tspan>; write one <text> for each line, so each can be checked and exported`);
       if (!text) return;
-      const size = parseFloat(c['font-size']) || 12, w = text.length * size * 0.52, x = +a.x, y = +a.y;
+      const size = parseFloat(c['font-size']) || 12, w = wide(text, size, parseInt(c['font-weight'], 10) >= 600), x = +a.x, y = +a.y;
       const left = x - ({ middle: w / 2, end: w }[c['text-anchor']] || 0);
       const around = { x0: left, y0: y - size * 0.8 + 2, x1: left + w, y1: y + size * 0.2 - 2 };
       const onEdge = cls.includes('elabel'), ofNode = cls.includes('name') || cls.includes('sub');
       found.labels.push({ what: `"${text}" at ${x},${y}`, text, fill: c.fill || '#000000', onEdge, ofNode, box: around });
     },
     path(a, c, cls, { tag }) {
-      const pts = edgePoints(tag, a), what = `edge "${tag === 'line' ? pts.join(' ') : a.d}"`;
+      const pts = edgePoints(tag, a), what = a.from ? `the line ${a.from}` : `edge "${tag === 'line' ? pts.join(' ') : a.d}"`;
       if (!cls.includes('edge')) return problems.push(`the ${tag} at ${pts[0]} has no class="edge", so nothing checks where it runs`);
       if (/[^MLHVQZ\d\s.,-]/i.test(a.d || '')) problems.push(`${what} uses a curve; use M, L, H, V and Q corners`);
       if (pts.length < 2) return;
@@ -364,12 +382,13 @@ function across(docs) {
   return { problems: [...new Set(problems)], notes };
 }
 
-function embed(input, output, flags) {
+export function embed(input, output, flags) {
   if (path.resolve(input) === path.resolve(output)) die('embed writes a second file: the source keeps its <aws-icon> placeholders');
   const index = load(), src = source(input, flags.dark);
   linted('embed', src, index, flags);
   let count = 0;
-  const svg = src.replace(ICON_OR_COMMENT, (tag) => {
+  const boxes = new RegExp(`<rect\\b${IN_TAG}>`, 'g');
+  const svg = src.replace(boxes, (tag) => tag.replace(/\sfrom\s*=\s*(?:"[^"]*"|'[^']*')/, '')).replace(ICON_OR_COMMENT, (tag) => {
     if (tag.startsWith('<!--')) return /^<!--\s*left out:/i.test(tag) ? '' : tag; // a note for `compare`, not for the reader
     const { name, x, y, size } = attrs(tag);
     count++;
@@ -379,7 +398,7 @@ function embed(input, output, flags) {
   console.log(`${output}: ${count} icons embedded, ${(svg.length / 1024).toFixed(1)} KB`);
 }
 
-async function png(input, output) {
+export async function png(input, output) {
   // Playwright from beside this file (or NODE_PATH), or from the project the command runs in.
   let chromium;
   for (const base of [import.meta.url, path.resolve('package.json')])
@@ -406,7 +425,7 @@ async function png(input, output) {
 
 // The source SVG as a draw.io file: icons become image shapes holding the same untouched icon, each node's name and
 // sublabel ride on its icon, edges are connectors bound to the icons at both ends, and everything else keeps its place.
-function drawio(input, output, flags) {
+export function drawio(input, output, flags) {
   const index = load();
   const { items, look: raw, title, W, H, paper: fill } = linted('drawio', source(input, flags.dark), index, flags);
   // These values go into draw.io's own style strings, so only plain colours, numbers and names pass.
@@ -450,7 +469,7 @@ function drawio(input, output, flags) {
     rect(it, c) {
       const at = ['x', 'y', 'width', 'height'].map((k) => num(it.a[k], 0)), stroke = set(c.stroke);
       if (!stroke && (isPaper(it, W, H) || c.fill?.toUpperCase() === paper)) return null; // the paper and the masks under edge labels
-      const style = `rounded=0;${stroke ? 'container=1;collapsible=0;recursiveResize=0;' : ''}fillColor=${set(c.fill) ?? 'none'};` +
+      const style = `rounded=${num(it.a.rx, 0) ? `1;absoluteArcSize=1;arcSize=${2 * num(it.a.rx, 0)}` : 0};${stroke ? 'container=1;collapsible=0;recursiveResize=0;' : ''}fillColor=${set(c.fill) ?? 'none'};` +
         `strokeColor=${stroke ?? 'none'};strokeWidth=${num(c['stroke-width'], 1)};${dash(c)}html=1;`;
       return vertex(groupOf.get(it)?.id ?? `shape-${++n}`, '', style, at, around(...at));
     },
@@ -466,8 +485,9 @@ function drawio(input, output, flags) {
       const align = { start: 'left', middle: 'center', end: 'right' }[anchor];
       const style = `text;html=1;align=${align};verticalAlign=middle;spacing=0;whiteSpace=nowrap;fontSize=${size};` +
         `fontStyle=${num(c['font-weight'], 400) >= 600 ? 1 : 0};fontColor=${c.fill || '#232F3E'};${font}`;
-      const at = [Math.round(x), Math.round(y), w, h], isGroupName = (it.a.class || '').split(/\s+/).includes('group');
-      return vertex(`text-${++n}`, esc(esc(it.text)), style, at, isGroupName ? around(...at) : undefined);
+      const at = [Math.round(x), Math.round(y), w, h], home = around(...at);
+      const rides = [it, home?.it].some((i) => /\b(group|card)\b/.test(i?.a.class)); // a group's name, or any text on a card
+      return vertex(`text-${++n}`, esc(esc(it.text)), style, at, rides ? home : undefined);
     },
     path(it, c) {
       const pts = edgePoints(it.tag, it.a);

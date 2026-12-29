@@ -1,7 +1,7 @@
 // layout.mjs: what a reader would see as a fault in a drawn diagram, from its shapes alone.
 // It knows nothing of SVG or draw.io: `lint` in aws-icons.mjs turns a source into these shapes, all in canvas pixels.
 //   icons   { what, box, corner, onVpcBorder }    corner: a group's own icon, not a node; onVpcBorder: AWS draws it across that border
-//   groups  { what, box, isVpc, spans }           spans: AWS draws it across other groups
+//   groups  { what, box, isVpc, spans, card }     spans: AWS draws it across other groups; card: a filled box drawn over them
 //   labels  { what, box, text, fill, onEdge, ofNode }
 //   edges   { what, pts, segs }                   segs: from `segment`
 //   masks   { box }                               a paper-coloured patch that hides the line behind an edge label
@@ -12,6 +12,13 @@ export const box = (x, y, w, h) => ({ x0: x, y0: y, x1: x + w, y1: y + h });
 export const near = ([x, y], b, d) => x >= b.x0 - d && x <= b.x1 + d && y >= b.y0 - d && y <= b.y1 + d;
 export const NODE_REACH = 12; // how far from an icon an edge may end and still belong to it
 export const GROUP_REACH = 8; // the same, for a group's border
+
+// Advance widths of Helvetica, in thousandths of the font size, from the space on. The bold is about 6% wider.
+const WIDTHS = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+/** The width of a line of text, in pixels. */
+export const wide = (s, size, bold) => Math.ceil([...s].reduce((n, c) => n + (WIDTHS[c.charCodeAt(0) - 32] ?? 600), 0) * size / 1000 * (bold ? 1.07 : 1));
 
 const meets = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 const inside = (a, b, pad = 0) => a.x0 >= b.x0 + pad && a.x1 <= b.x1 - pad && a.y0 >= b.y0 + pad && a.y1 <= b.y1 - pad;
@@ -31,6 +38,8 @@ export function segment(p, q) {
 
 const crosses = (edge, b) => edge.segs.some((s) => meets(s.box, b));
 const straddles = (icon, group) => icon.onVpcBorder && group.isVpc;
+/** Whether a card hides the part of a group's border that a shape would otherwise lie across. */
+const covered = (b, g, groups) => groups.some((c) => c.card && c !== g && inside(b, c.box) && !inside(g.box, c.box));
 
 /** WCAG contrast of two #RRGGBB colours; anything else is not judged. */
 function contrast(a, b) {
@@ -58,19 +67,21 @@ function edgeRoutes({ icons, groups, labels, edges, masks, dots }, { problems })
       if (ends.some((p) => strictlyIn(p, i.box))) problems.push(`${e.what} ends inside ${i.what}; stop 4px short of it`);
       else if (crosses(e, i.box)) problems.push(`${e.what} passes through ${i.what}`);
     }
+    for (const g of groups) // a line belongs in a card only when it starts or ends there
+      if (g.card && crosses(e, g.box) && !ends.some((p) => near(p, g.box, GROUP_REACH))) problems.push(`${e.what} passes through ${g.what} and has no end there`);
     for (const l of nodeTexts) if (crosses(e, l.box)) problems.push(`${e.what} passes through ${l.what}`);
     for (const l of labels) // an edge label may sit on a line only when a mask cuts the line behind it
       if (l.onEdge && crosses(e, l.box) && !masks.some((m) => inside(l.box, m.box, -8)))
         problems.push(`${e.what} runs through ${l.what}; move the label or put a mask behind it`);
-    const loose = looseEnds(e, { icons, groups, edges });
+    const loose = looseEnds(e, { icons, groups, labels, edges });
     if (loose.length && !isLegendSample(e, loose))
       problems.push(`${e.what} ends in empty space at ${loose[0]}; end it at an icon, a group border or another edge`);
   }
 }
 
 /** The ends of an edge that touch no icon, group border or other edge. */
-const looseEnds = (e, { icons, groups, edges }) => [e.pts[0], e.pts.at(-1)].filter((p) =>
-  !icons.some((i) => near(p, i.box, NODE_REACH)) && !groups.some((g) => onBorder(p, g)) &&
+const looseEnds = (e, { icons, groups, labels, edges }) => [e.pts[0], e.pts.at(-1)].filter((p) =>
+  !icons.some((i) => near(p, i.box, NODE_REACH)) && !labels.some((l) => l.ofNode && near(p, l.box, NODE_REACH)) && !groups.some((g) => onBorder(p, g)) &&
   !edges.some((o) => o !== e && o.segs.some((s) => near(p, s.box, 4))));
 
 /** A short straight line that touches nothing shows what a line style means. */
@@ -86,7 +97,7 @@ function maskCuts({ icons, groups, labels, edges, masks }, { problems }) {
     for (const e of edges)
       if (crosses(e, m) && !own.some((l) => crosses(e, l.box))) problems.push(`${at} cuts ${e.what}; make it smaller or move its label`);
     for (const g of groups)
-      if (meets(m, g.box) && !inside(m, g.box, 1) && !icons.some((i) => meets(i.box, m) && straddles(i, g)))
+      if (meets(m, g.box) && !inside(m, g.box, 1) && !covered(m, g, groups) && !icons.some((i) => meets(i.box, m) && straddles(i, g)))
         problems.push(`${at} cuts the border of ${g.what}; make it smaller or move its label`);
   }
 }
@@ -115,32 +126,32 @@ function overlaps({ icons, groups, labels, dots, paper }, { problems, notes }) {
   for (const l of labels) {
     for (const i of icons) if (meets(l.box, i.box)) problems.push(`${l.what} overlaps ${i.what}`);
     if (l.onEdge || l.ofNode)
-      for (const g of groups) if (meets(l.box, g.box) && !inside(l.box, g.box) && !ridesBorder(l, g)) problems.push(`${l.what} crosses the border of ${g.what}`);
+      for (const g of groups) if (meets(l.box, g.box) && !inside(l.box, g.box) && !covered(l.box, g, groups) && !ridesBorder(l, g)) problems.push(`${l.what} crosses the border of ${g.what}`);
     if (!dots.some((d) => meets(l.box, d.box)) && contrast(l.fill, paper) < 4.5) notes.push(`${l.what} is hard to read: ${l.fill} on ${paper} is under 4.5:1`);
-    if (l.onEdge && l.text.length > 24) notes.push(`${l.what} is over 24 characters; shorten it`);
+    if (l.onEdge && l.text.length > 24) notes.push(`${l.what} is over 24 characters; put the rest on a second line`);
   }
 }
 
-function density({ icons, groups, edges }, { notes }) {
+function density({ icons }, { notes }) {
   const nodes = icons.filter((i) => !i.corner).length;
-  const lines = edges.filter((e) => !isLegendSample(e, looseEnds(e, { icons, groups, edges }))).length;
   if (nodes > 45) notes.push(`${nodes} nodes; over 45, split the picture`);
-  else if (nodes > 12) notes.push(`${nodes} nodes; over 12 is for a whole system or a repeated pattern, not for one flow`);
-  if (nodes <= 12 && lines > 14) notes.push(`${lines} edges; over 14 for one flow, remove some`);
 }
 
-// Groups nest whole or stay apart, and a node is well inside its group or outside it.
+// Groups nest whole or stay apart, and a node is well inside its group or outside it. A card may lie across groups, not across a card.
 function containment({ icons, groups }, { problems }) {
   eachPair(groups, (a, b) => {
-    if (!meets(a.box, b.box) || a.spans || b.spans) return;
+    if (!meets(a.box, b.box) || a.spans || b.spans || Boolean(a.card) !== Boolean(b.card)) return;
+    const pad = a.card ? 8 : 16;
     const [inner, outer] = inside(a.box, b.box) ? [a, b] : [b, a];
     if (!inside(inner.box, outer.box)) problems.push(`${a.what} and ${b.what} overlap; nest one in the other or separate them`);
-    else if (!inside(inner.box, outer.box, 16)) problems.push(`${inner.what} sits less than 16px inside ${outer.what}`);
+    else if (!inside(inner.box, outer.box, pad)) problems.push(`${inner.what} sits less than ${pad}px inside ${outer.what}`);
   });
   for (const i of icons.filter((x) => !x.corner))
-    for (const g of groups)
-      if (!straddles(i, g) && meets(i.box, g.box) && !inside(i.box, g.box, 16))
-        problems.push(`${i.what} ${inside(i.box, g.box) ? 'sits less than 16px inside' : 'crosses the border of'} ${g.what}`);
+    for (const g of groups) {
+      const pad = g.card ? 8 : 16;
+      if (!straddles(i, g) && !covered(i.box, g, groups) && meets(i.box, g.box) && !inside(i.box, g.box, pad))
+        problems.push(`${i.what} ${inside(i.box, g.box) ? `sits less than ${pad}px inside` : 'crosses the border of'} ${g.what}`);
+    }
 }
 
 /** Every layout rule over one diagram's shapes. `problems` are faults; `notes` are for a person to judge. */

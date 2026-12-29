@@ -1,0 +1,75 @@
+// draw.mjs: a layout file in, a placed, routed and checked source out. Icons are stand-ins drawn here.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { read } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
+import { parse, structure } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { route } from '../skills/aws-architecture-diagram/scripts/route.mjs';
+
+const skill = new URL('../skills/aws-architecture-diagram/', import.meta.url);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-draw-')), icons = path.join(tmp, 'icons');
+fs.mkdirSync(icons);
+for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48', 'Arch_Elastic-Load-Balancing_48', 'Res_Users_48_Light', 'Res_Amazon-VPC_NAT-Gateway_48',
+  'AWS-Cloud-logo_32', 'AWS-Cloud-logo_32_Dark', 'Res_Users_48_Dark', 'Virtual-private-cloud-VPC_32', 'Public-subnet_32', 'Private-subnet_32'])
+  fs.writeFileSync(path.join(icons, `${name}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
+
+let n = 0;
+const draw = (text, ...flags) => {
+  const base = path.join(tmp, `d${++n}`);
+  fs.writeFileSync(`${base}.txt`, text);
+  const r = spawnSync('node', [new URL('scripts/draw.mjs', skill).pathname, `${base}.txt`, ...flags], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
+  const src = fs.existsSync(`${base}.src.svg`) ? fs.readFileSync(`${base}.src.svg`, 'utf8') : '';
+  return { ...r, base, src, seen: src && structure(parse(src)) };
+};
+// The legend's lines touch nothing.
+const names = (seen) => seen.edges.filter((e) => e.from || e.to).map((e) => [e.from, e.to].map((x) => x?.labels[0]?.text ?? x?.shown).join(' > '));
+const example = fs.readFileSync(new URL('SKILL.md', skill), 'utf8').match(/```\n(title[\s\S]*?)```/)[1];
+
+test('the example in SKILL.md draws with no fault, and every line ends where it says', () => {
+  const { seen, stderr, stdout, src } = draw(example);
+  assert.equal(stderr, '');
+  assert.doesNotMatch(stdout, /tight|notes/);
+  assert.deepEqual(names(seen), ['Customers > orders-api', 'orders-api > CreateOrder', 'CreateOrder > orders-bus', 'orders-bus > ShipOrder', 'ShipOrder > Orders']);
+  assert.match(src, /Not drawn: 6 IAM roles/);
+});
+
+test('things in one row, or a thing and a wide card, are joined by a straight line', () => {
+  const { src } = draw('users users "Customers" @0,1\naws cloud "AWS Cloud" {\n  api card:api-gateway "Api" "GraphQL" @1-3,1\n  g group "Part" {\n    a lambda "A" "a line" @1,2\n  }\n  b lambda "B" @3,2\n}\nusers -> api "GraphQL"\napi -> b');
+  for (const [, d] of src.matchAll(/class="edge[^>]* d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
+});
+
+test('a card across two zones covers their borders, and the zones keep their titles', () => {
+  const zone = (k, r) => `  z${k} az "Availability Zone ${k}" {\n    p${k} public "Public ${k}" @2,${r}-${r + 1}\n    q${k} private "Private ${k}" @3,${r}-${r + 1}\n  }\n`;
+  const { stderr, src, seen } = draw(`users users "Customers" @0,2-3\nvpc vpc "VPC" {\n${zone(1, 1)}${zone(2, 3)}  alb card:elb "Balancer" ":443" @2,2-3\n  svc card:lambda "Service" @3,2-3\n}\nusers -> alb "HTTPS"\nalb -> svc ":8080"`);
+  assert.equal(stderr, '');
+  for (const t of ['Availability Zone 1', 'Availability Zone 2', 'Public 2', 'Private 2']) assert.ok(src.includes(`>${t}<`), t);
+  assert.deepEqual(names(seen), ['Customers > Balancer', 'Balancer > Service']);
+});
+
+test('--drawio and --dark work from a layout file', () => {
+  const { base, stderr } = draw(example, '--drawio', '--dark');
+  assert.equal(stderr, '');
+  assert.match(fs.readFileSync(`${base}.drawio`, 'utf8'), /mxGraphModel/);
+  assert.match(fs.readFileSync(`${base}.svg`, 'utf8'), /#161616/);
+});
+
+test('a mistake in a layout file is named with its line', () => {
+  const errors = (text) => read(text).errors.join('\n');
+  assert.match(errors('a lambda "A" @1,1\nb lambda "B" @1,1'), /"a" and "b" share a place/);
+  assert.match(errors('a lambda "A" @1,1\na -> c'), /line 2: nothing is called "c"/);
+  assert.match(errors('a lambda "A" @1,1\nb lambda "B" @2,1\na -> b events'), /line 3: no flow is called "events"/);
+  assert.match(errors('g group "G" {\n a lambda "A" @1,1'), /"g" is never closed/);
+  assert.match(errors('a lambda "A"'), /line 1: "a" has no place/);
+  assert.match(draw('a lambdaa "A" @1,1').stderr, /line 1: no icon is called "lambdaa"/);
+});
+
+test('the router goes round what is solid, and says so when there is no way', () => {
+  const edge = { ports: [[{ x: 16, y: 80, dir: 0, cost: 0 }], [{ x: 240, y: 80, dir: 2, cost: 0 }]] };
+  const go = (solid) => route({ width: 256, height: 160, edges: [edge], solid: () => solid, foreign: () => [], borders: [] })[0];
+  assert.deepEqual(go([]), [[16, 80], [240, 80]]);
+  assert.ok(go([{ x0: 100, x1: 140, y0: 40, y1: 160 }]).some(([, y]) => y < 40));
+  assert.equal(go([{ x0: 100, x1: 140, y0: 0, y1: 160 }]), null);
+});

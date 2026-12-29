@@ -10,7 +10,7 @@ const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const index = load(), gone = [];
 const files = Object.keys(index);
 
-const texts = [`${skill}SKILL.md`, `${skill}reference/complex.md`, ...fs.readdirSync(new URL('examples/', root)).filter((f) => f.endsWith('.src.svg')).map((f) => `examples/${f}`)];
+const texts = [`${skill}SKILL.md`, `${skill}reference/svg.md`, ...fs.readdirSync(new URL('examples/', root)).filter((f) => f.endsWith('.src.svg')).map((f) => `examples/${f}`)];
 let count = 0;
 const need = (ok, where, name) => { count++; if (!ok) gone.push(`${where}: ${name}`); };
 for (const file of texts)
