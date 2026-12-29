@@ -160,7 +160,7 @@ const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box)
 const covers = (g, i) => isIn(i, g) || (g.over && i !== g && i.cells && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2 && g.cells.r1 <= i.cells.r1 && g.cells.r2 >= i.cells.r2);
 
 /** Pixel places for everything: columns and rows as wide as what is in them, with room for the borders and labels between them. */
-function place(doc, extra, widen = new Map()) {
+function place(doc, extra, gutter, widen = new Map()) {
   const items = [...doc.items.values()].filter((i) => i.type !== 'row'), boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
   for (const i of leaves) {
     i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : i.type === 'card' && !i.tile ? NAME + 2 : NAME, !k)));
@@ -197,7 +197,7 @@ function place(doc, extra, widen = new Map()) {
   // How far a box reaches beyond its cells on one side: its own padding, outside that of every box in it that shares the side.
   const lies = (o) => o.type === 'card' || o.over;
   const apart = (a, b) => a.c1 > b.c2 || b.c1 > a.c2 || a.r1 > b.r2 || b.r1 > a.r2;
-  const memo = new Map();
+  const memo = new Map(), lanes = 2 * Math.min(extra, 32); // room inside the outermost box for lines that go round what is in it
   const reach = (b, side) => {
     const key = `${b.id} ${side}`;
     if (!memo.has(key) && side === 'r1' && b.gated) memo.set(key, -8);
@@ -205,7 +205,7 @@ function place(doc, extra, widen = new Map()) {
     if (!memo.has(key) && side === 'r2' && b.out) memo.set(key, reach(b.out, 'r2') + 24);
     if (!memo.has(key)) {
       const inner = boxes.filter((o) => o !== b && o.cells[side] === b.cells[side] && !isIn(b, o) && (o.out !== b || side[0] === 'c') && !(o.aisle && side[0] === 'c') && (isIn(o, b) || (lies(o) && !lies(b) && !apart(o.cells, b.cells))));
-      memo.set(key, (side === 'r1' ? b.head : side === 'r2' && b.foot ? 32 : PAD) + Math.max(0, ...inner.map((o) => reach(o, side))));
+      memo.set(key, (side === 'r1' ? b.head : side === 'r2' && b.foot ? 32 : PAD) + (b.parent || b.type !== 'group' || side[0] === 'r' ? 0 : lanes) + Math.max(0, ...inner.map((o) => reach(o, side))));
       // Groups side by side in one parent start and end level.
       if (side[0] === 'r' && !lies(b)) for (const o of boxes) if (o !== b && o.parent === b.parent && !lies(o) && o.cells[side] === b.cells[side]) memo.set(key, Math.max(memo.get(key), reach(o, side)));
     }
@@ -328,7 +328,7 @@ function place(doc, extra, widen = new Map()) {
   for (const l of leaves) if (l.beside) l.nameX = l.cx + 44 + l.textW <= l.next.rect.x0 ? 36 : Math.max(36, l.next.rect.x0 + 8 - l.cx);
   const seen = [...items.filter((i) => i.rect).map((i) => i.rect), ...leaves.map((l) => ({ x0: l.cx - l.w / 2, x1: l.cx + l.w / 2, y0: l.cy - l.above, y1: l.cy + l.below }))];
   const top = 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
-  const dx = 40 - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
+  const dx = 40 + gutter - Math.min(...seen.map((s) => s.x0)), dy = up(top) - Math.min(...seen.map((s) => s.y0));
   for (const i of items) {
     if (i.cx !== undefined) { i.cx += dx; i.cy += dy; if (i.axis !== undefined) i.axis += dy; }
     if (i.axisX !== undefined) i.axisX += dx;
@@ -345,7 +345,7 @@ function place(doc, extra, widen = new Map()) {
     const c = b.cells.c2, t = cols.get(c), over = b.cards.filter((o) => meets(o, b.rect)), need = Math.max(...over.map((o) => o.x1)) + 8 - b.title.x0;
     if (over.every((o) => o.x1 < b.rect.x1 - 2 * PAD) && need > 0) { widen.set(c, Math.max(widen.get(c) ?? 0, t.hi - t.lo + need)); grew = true; }
   }
-  if (grew && !widen.again) { widen.again = true; return place(doc, extra, widen); }
+  if (grew && !widen.again) { widen.again = true; return place(doc, extra, gutter, widen); }
   return { items, boxes, leaves, right: Math.max(...seen.map((s) => s.x1)) + dx, bottom: Math.max(...seen.map((s) => s.y1)) + dy };
 }
 
@@ -421,23 +421,23 @@ function ports(i, leaving, edge) {
 }
 
 export function lay(doc) {
-  // Placing moves the items themselves, so a try that was the best but not the last is made again.
+  // Placing moves the items themselves, so a try that was the best but not the last is made again. The second figure is room left of everything, for lines that go round.
   let best, last;
-  for (const extra of [0, 16, 32, 64]) {
-    last = attempt(doc, extra);
+  for (const [extra, gutter] of [[0, 0], [16, 0], [32, 0], [48, 0], [32, 96], [64, 128], [96, 0]]) {
+    last = attempt(doc, extra, gutter);
     if (!best || last.score < best.score) best = last;
     if (!last.score) break;
   }
-  return best === last ? best : attempt(doc, best.extra);
+  return best === last ? best : attempt(doc, best.extra, best.gutter);
 }
 
-function attempt(doc, extra) {
+function attempt(doc, extra, gutter) {
   for (const e of doc.edges) { // which end is over the other
     const [a, b] = [doc.items.get(e.from), doc.items.get(e.to)];
     e.down = a.cells.r2 < b.cells.r1 ? a.id : b.cells.r2 < a.cells.r1 ? b.id : null;
     e.up = e.down && (e.down === a.id ? b.id : a.id);
   }
-  const p = place(doc, extra), { boxes, leaves } = p;
+  const p = place(doc, extra, gutter), { boxes, leaves } = p;
   const edges = doc.edges.map((e) => ({ ...e, a: doc.items.get(e.from), b: doc.items.get(e.to) }));
   for (const e of edges) e.ports = [ports(e.a, true, e), ports(e.b, false, e)];
   const things = leaves.flatMap((l) => (l.type === 'card' ? [grow(l.rect, 7)] : [grow(iconBox(l), 7), grow(textBox(l), 5)]));
@@ -474,7 +474,10 @@ function attempt(doc, extra) {
   const tight = labelled.filter((e) => e.spot.hits);
   const jogs = drawn.filter(({ pts }) => pts.slice(2, -1).some((q, k) => Math.abs(q[0] - pts[k + 1][0]) + Math.abs(q[1] - pts[k + 1][1]) < 24)).length;
   const score = lost.length * 100 + tight.length + jogs;
-  return { ...p, extra, drawn, lost, tight, score };
+  // The page reaches round the lines and labels too, not only round the boxes.
+  const reached = [...strips(drawn.map((e) => e.pts)), ...labelled.map((e) => e.spot.box)];
+  const right = Math.max(p.right, ...reached.map((b) => b.x1)), bottom = Math.max(p.bottom, ...reached.map((b) => b.y1));
+  return { ...p, right, bottom, extra, gutter, drawn, lost, tight, score };
 }
 /** Two lines that leave one thing side by side and turn opposite ways start as one line that forks. */
 function fork(edges, paths) {
@@ -545,6 +548,7 @@ export function svg(doc, laid, iconOf, mainColor) {
   for (const e of drawn.filter((q) => q.spot)) {
     const { box: b } = e.spot, anchor = e.no ? 'start' : e.spot.anchor, y = b.y0 + (e.no && e.lines.length < 2 ? 12 : 10);
     const lx = e.no ? b.x0 + BADGE : anchor === 'middle' ? (b.x0 + b.x1) / 2 : anchor === 'end' ? b.x1 : b.x0;
+    if (e.spot.mask) out.push(`  <rect x="${b.x0 - 3}" y="${b.y0 - 2}" width="${b.x1 - b.x0 + 6}" height="${b.y1 - b.y0 + 4}" fill="#FFFFFF"/>`);
     if (e.no) out.push(...badge(b.x0 + 8, y, e.no, e.style.color));
     e.lines.forEach((l, k) => { if (l) text(`elabel${{ middle: '', start: ' from', end: ' to' }[anchor]}`, lx, y + 14 * k, l, ` fill="${e.head && !k ? MUTED : e.style.color}"`); });
   }

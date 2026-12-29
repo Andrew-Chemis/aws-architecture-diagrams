@@ -17,8 +17,8 @@ subnet") with their address ranges. One attempt per case shows that the skill ca
 2026-12-29, Claude Opus 5.6 at medium effort, `claude -p` in an empty folder with no settings, servers or other plugins
 loaded. The request was one line asking for an architecture diagram of a public repository the skill had never been run on.
 For each repository: two runs without the skill, three with it. After each round the faults found were fixed, and the next round used
-three other repositories. Seconds are the model's own time. Two reviewers, also clean sessions, ranked the five pictures of a
-repository without knowing which was whose; they agreed on first place in eight of the nine.
+other repositories. Seconds are the model's own time. Two reviewers, also clean sessions, ranked the five pictures of a
+repository without knowing which was whose; they agreed on first place in nine of the eleven.
 
 | Repository | Seconds, alone / skill | Cost, alone / skill | First place |
 | --- | --- | --- | --- |
@@ -31,6 +31,13 @@ repository without knowing which was whose; they agreed on first place in eight 
 | `aws-serverless-shopping-cart` | 88 / 46 | $0.69 / $0.49 | alone (the reviewers disagreed which) |
 | `live-streaming-on-aws` | 72 / 41 | $0.68 / $0.53 | skill |
 | `ecs-refarch-cloudformation` | 99 / 37 | $0.72 / $0.44 | skill |
+| `aws-cdk-changelogs-demo` | 80 / 74 | $0.66 / $0.70 | one each |
+| `dynamic-image-transformation-for-amazon-cloudfront` | 91 / 71 | $1.31 / $1.04 | skill |
 
-The reviewers judged the pictures, not whether they match the code. In the last round the average place was 2.8 without the skill and
-3.1 with it, of five. The best picture was the skill's on two of the three, and its three runs varied more.
+The reviewers judged the pictures, not whether they match the code. In the
+third round the average place was 2.8 without the skill and 3.1 with it, of five; in the fourth, on the changelogs repository, 2.5 and 3.3.
+The best picture was often the skill's, and its three runs varied more.
+
+The fourth round (the last two rows) was slower because the script refused layouts that it should have drawn: on crowded maps its own labels
+ended up on lines or off the page, and Claude had to write them again. Since then 146 of 150 crowded random maps pass, from 98, and the
+layout it refused first draws as written. No blind test has covered that fix.

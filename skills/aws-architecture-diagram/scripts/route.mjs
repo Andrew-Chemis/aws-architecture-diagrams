@@ -137,7 +137,8 @@ export function route({ width, height, edges, solid, foreign, borders }) {
 const corners = (pts) => pts.filter((p, i) => !i || i === pts.length - 1 || (pts[i - 1][0] === p[0]) !== (pts[i + 1][0] === p[0]));
 
 /**
- * A place for each label ({ w, h, pts }) on its own line: above or below a level piece, or beside an upright one.
+ * A place for each label ({ w, h, pts }) on its own line: above or below a level piece, beside an upright one, or, where lines are packed, on
+ * it with the line cut behind it (`mask`).
  * `busy` holds the boxes to stay off, `lines` every line's points, `borders` the group rectangles whose edges it may not sit on.
  */
 export function placeLabels(labels, { busy, lines, borders }) {
@@ -153,15 +154,15 @@ export function placeLabels(labels, { busy, lines, borders }) {
       const p = l.pts[k], level = p[1] === q[1], [lo, hi] = (level ? [p[0], q[0]] : [p[1], q[1]]).toSorted((a, b) => a - b), size = level ? l.w : l.h;
       const room = hi - lo - size, mid = (lo + hi) / 2 - size / 2;
       for (let off = 0; off <= Math.max(0, room / 2); off += 4) for (const at of off ? [mid - off, mid + off] : [mid])
-        for (const side of [0, 1]) {
-          const x0 = level ? at : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (side ? p[1] + 5 : p[1] - 5 - l.h) : at;
+        for (const side of room > 24 ? [0, 1, 2] : [0, 1]) {
+          const on = side === 2, x0 = level ? at : on ? p[0] - l.w / 2 : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (on ? p[1] - l.h / 2 : side ? p[1] + 5 : p[1] - 5 - l.h) : at;
           const b = { x0, y0, x1: x0 + l.w, y1: y0 + l.h };
-          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + pieces.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
+          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + (on ? others.get(l) : pieces).filter((t) => meets(b, t, on ? 7 : 2)).length * 5 + edgesOf.filter((t) => meets(b, t, on ? 5 : 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
           // On a long line it stands near one end, not halfway between two things a page apart.
           const along = before[k] + Math.abs(level ? at + l.w / 2 - p[0] : at + l.h / 2 - p[1]), away = Math.max(0, Math.min(along, total - along) - 160);
           // Right beside another line, or against a box, it reads as belonging to that.
-          const cost = away / 8 + (level ? 0 : 6) + hits * 100 + (others.get(l).filter((t) => meets(b, t, 10)).length + busy.filter((t) => meets(b, t, 8)).length) * 25 + edgesOf.filter((t) => meets(b, t, 5)).length * 10 + side * 12 + Math.min(off, 48) / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
-          if (!best || cost < best.cost) best = { cost, hits, box: b, anchor: level ? 'middle' : side ? 'end' : 'start' };
+          const cost = away / 8 + (level ? 0 : 6) + hits * 100 + (others.get(l).filter((t) => meets(b, t, 10)).length + busy.filter((t) => meets(b, t, 8)).length) * 25 + edgesOf.filter((t) => meets(b, t, 5)).length * 10 + [0, 12, 60][side] + Math.min(off, 48) / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
+          if (!best || cost < best.cost) best = { cost, hits, box: b, mask: on, anchor: level || on ? 'middle' : side ? 'end' : 'start' };
         }
     });
     out[i] = best;

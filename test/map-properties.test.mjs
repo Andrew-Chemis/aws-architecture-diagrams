@@ -89,3 +89,27 @@ test('a label keeps off the borders its line crosses where it can', () => {
   const pts = [[100, 0], [100, 120]], border = { x0: 0, y0: 60, x1: 300, y1: 300 }, [spot] = placeLabels([{ w: 40, h: 12, pts }], { busy: [], lines: [pts], borders: [border] });
   assert.ok(spot.box.y1 <= 55 || spot.box.y0 >= 65, JSON.stringify(spot.box));
 });
+
+/** Up to four columns and five rows, half of it in a VPC, with more lines than things: what a real system of 15 services looks like. */
+function dense(seed) {
+  const next = random(seed), upTo = (n) => Math.floor(next() * n), pick = (...list) => list[upTo(list.length)], C = 3 + upTo(2), R = 3 + upTo(3), inside = 2 + upTo(R - 1), ids = [], rows = { in: [], out: [] }, lines = new Map();
+  for (let r = 1; r <= R; r++) for (let c = 1; c <= C; c++) if (next() < 0.75) { ids.push(`s${c}_${r}`); rows[r === inside ? 'in' : 'out'].push(`${ids.at(-1)} ${pick('lambda', 's3', 'dynamodb', 'alb')} "${pick('Orders', 'assets-<env>', 'UpdateSearchCluster')}" ${pick('', '"GET /orders"', '"key: id" "index: second"')} @${c},${r}`); }
+  for (let i = 0; i < ids.length * 1.4; i++) { const [a, b] = [pick('users', ...ids), pick(...ids)]; if (a !== b) lines.set(a + b, `${a} -> ${b} ${pick('call', 'event')} ${pick('', i + 1)} ${pick('', '"HTTPS :443"', '"last 20 crawled"', '"read" "write"')}`); }
+  return `flow call blue "Call"\nflow event green dashed "Event"\nusers users "Visitors" @1,0\naws cloud "AWS Cloud" {\n${rows.out.join('\n')}\n${rows.in.length ? `v vpc "VPC 10.0.0.0/16" {\np public "2 public subnets" {\n${rows.in.join('\n')}\n}\n}` : ''}\n}\n${[...lines.values()].join('\n')}`;
+}
+
+test('a crowded map is drawn too, with every label on the page and off the lines and borders', () => {
+  for (let seed = 0; seed < 14; seed++) {
+    const { doc, errors } = read(dense(seed));
+    assert.deepEqual(errors, []);
+    const laid = lay(doc);
+    assert.equal(laid.lost.length, 0, `seed ${seed}`);
+    assert.deepEqual(lint(parse(svg(doc, laid, (i) => `Arch_${i.icon}_48`, () => '#ED7100'))).problems, [], `seed ${seed}`);
+  }
+});
+
+test('where lines are packed a label stands on its own line, with the line cut behind it', () => {
+  const lines = [-32, -16, 0, 16, 32].map((d) => [[100, 100 + d], [500, 100 + d]]), [spot] = placeLabels([{ w: 40, h: 12, pts: lines[2] }], { busy: [], lines, borders: [] });
+  assert.ok(spot.mask, JSON.stringify(spot));
+  assert.equal((spot.box.y0 + spot.box.y1) / 2, 100);
+});
