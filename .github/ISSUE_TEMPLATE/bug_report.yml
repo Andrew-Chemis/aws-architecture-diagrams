@@ -14,6 +14,7 @@ body:
       label: Which part?
       options:
         - The skill (SKILL.md, the diagram it drew)
+        - draw.mjs (a layout file into a picture)
         - aws-icons.mjs (fetch, find, check, embed, PNG, draw.io)
         - inventory.mjs (reading a template)
         - compare.mjs (a diagram against its template)
@@ -28,6 +29,12 @@ body:
       description: The description, CDK app, CloudFormation template or command. Trim it to the smallest one that shows the problem.
     validations:
       required: true
+  - type: textarea
+    id: layout
+    attributes:
+      label: The layout file
+      description: The .txt file the skill wrote beside the picture, if there is one. It is all we need to draw the same picture.
+      render: text
   - type: textarea
     id: actual
     attributes:

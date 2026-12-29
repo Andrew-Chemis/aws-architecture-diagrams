@@ -28,7 +28,7 @@ test('SKILL.md carries no copy of its files, and every file it names is beside i
   const skill = fs.readFileSync(new URL(`${dir}SKILL.md`, root), 'utf8');
   assert.ok(!/^## (Helper script|Pack file)$/m.test(skill));
   assert.ok(!skill.includes('#!/usr/bin/env node'));
-  for (const file of ['scripts/aws-icons.mjs', 'scripts/inventory.mjs', 'scripts/compare.mjs', 'reference/lede.md', 'reference/complex.md']) {
+  for (const file of ['scripts/aws-icons.mjs', 'scripts/inventory.mjs', 'scripts/compare.mjs', 'reference/lede.md', 'reference/svg.md', 'scripts/draw.mjs', 'scripts/node.sh']) {
     assert.ok(skill.includes(file.split('/').pop()), file);
     assert.ok(fs.existsSync(new URL(dir + file, root)), file);
   }
@@ -36,7 +36,7 @@ test('SKILL.md carries no copy of its files, and every file it names is beside i
 
 test('SKILL.md has the front matter a skill needs', () => {
   const skill = fs.readFileSync(new URL('skills/aws-architecture-diagram/SKILL.md', root), 'utf8');
-  assert.ok(Buffer.byteLength(skill) <= 17 * 1024, 'every run reads SKILL.md; move detail to reference/');
+  assert.ok(Buffer.byteLength(skill) <= 8 * 1024, 'every run reads SKILL.md; move detail to reference/');
   assert.match(skill, /^---\nname: aws-architecture-diagram\ndescription: .{20,1024}\n---\n/);
 });
 

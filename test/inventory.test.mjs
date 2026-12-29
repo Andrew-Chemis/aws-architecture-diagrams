@@ -68,7 +68,7 @@ test('plumbing is counted, an unknown type is named, and no property value is pr
 test('the network section goes by routes, not by a subnet flag, and places what runs in a subnet', () => {
   const { stdout } = run(path.join(tmp, 'net.json'));
   assert.match(stdout, /AZ 1: Pub \(public\)/);
-  assert.match(stdout, /us-west-2b: Priv \(private\)/);
+  assert.match(stdout, /us-west-2b: Priv \(private(, no way out)?\)/);
   assert.match(stdout, /Svc runs in Priv/);
   assert.match(stdout, /Alb -> Svc \(load balancer\)/);
 });
@@ -83,7 +83,7 @@ test('SAM, AppSync, Cognito and Firehose declare connections too', () => {
     Hose: { Type: 'AWS::KinesisFirehose::DeliveryStream', Properties: { KinesisStreamSourceConfiguration: { KinesisStreamARN: get('Stream') }, ExtendedS3DestinationConfiguration: { BucketARN: get('Lake') } } },
   });
   const { stdout } = run(path.join(tmp, 'more.json'));
-  for (const line of ['Jobs -> Fn (triggers)', 'Fn -> Table (allowed)', 'Api -> Fn (data source)', 'Pool -> Fn (triggers)', 'Stream -> Hose (source)', 'Hose -> Lake (delivers to)'])
+  for (const line of ['Jobs -> Fn (triggers)', 'Fn -> Table (allowed by DynamoDBCrudPolicy)', 'Api -> Fn (data source)', 'Pool -> Fn (triggers)', 'Stream -> Hose (source)', 'Hose -> Lake (delivers to)'])
     assert.ok(stdout.includes(line), `${line}\n${stdout}`);
 });
 
@@ -161,3 +161,65 @@ test('input that is not a template fails and says what to do', () => {
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('SAM: the shared settings, the API an event does not name, a schedule and a state machine', () => {
+  fs.writeFileSync(path.join(tmp, 'sam.yaml'), `Transform: AWS::Serverless-2016-10-31
+Globals:
+  Function: { Runtime: nodejs24.x, Environment: { Variables: { TABLE: !Ref Orders } } }
+Resources:
+  Orders: { Type: AWS::DynamoDB::Table }
+  Create:
+    Type: AWS::Serverless::Function
+    Properties:
+      Events:
+        Post: { Type: Api, Properties: { Path: /orders, Method: post } }
+        Nightly: { Type: Schedule, Properties: { Schedule: rate(1 day) } }
+  Flow:
+    Type: AWS::Serverless::StateMachine
+    Properties: { DefinitionSubstitutions: { Fn: !GetAtt Create.Arn } }
+`);
+  const { stdout } = run(path.join(tmp, 'sam.yaml'));
+  for (const re of [/ServerlessRestApi -> Create \(triggers\)/, /CreateNightly -> Create \(rule target\)/, /Flow -> Create \(runs\)/, /Create -> Orders \(environment\)/, /AWS Step Functions: Flow/, /Create: nodejs24\.x/]) assert.match(stdout, re);
+  assert.doesNotMatch(stdout, /not classified/);
+});
+
+test('a link through a nested stack, a stack output or an SSM parameter is followed, or said when its other end is not here', () => {
+  const w = (n, d) => fs.writeFileSync(path.join(tmp, 'links', n), JSON.stringify(d)); fs.mkdirSync(path.join(tmp, 'links'));
+  const fn = (v) => ({ Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: { V: v } } } });
+  w('Top.template.json', { Resources: { Orders: { Type: 'AWS::DynamoDB::Table' }, Where: { Type: 'AWS::SSM::Parameter', Properties: { Name: '/app/table', Value: { Ref: 'Orders' } } },
+    Part: { Type: 'AWS::CloudFormation::Stack', Properties: { Parameters: { referencetoTopOrdersRef: { Ref: 'Orders' } } }, Metadata: { 'aws:asset:path': 'Part.nested.template.json' } }, Front: fn({ 'Fn::GetAtt': ['Part', 'Outputs.Inner'] }) }, Outputs: { Table: { Value: { Ref: 'Orders' } } } });
+  w('Part.nested.template.json', { Parameters: { referencetoTopOrdersRef: { Type: 'String' } }, Resources: { InnerFn: fn({ Ref: 'referencetoTopOrdersRef' }) }, Outputs: { Inner: { Value: { Ref: 'InnerFn' } } } });
+  w('Other.template.json', { Resources: { ByOutput: fn({ 'Fn::GetStackOutput': { StackName: 'Top', OutputName: 'Table' } }), BySsm: fn('{{resolve:ssm:/app/table}}'), Lost: fn('{{resolve:ssm:/else/where}}'), Gone: fn({ 'Fn::GetStackOutput': { StackName: 'Far', OutputName: 'Bus' } }), Nothing: null } });
+  const { stdout, stderr } = run(path.join(tmp, 'links'));
+  assert.equal(stderr, '');
+  for (const re of [/InnerFn -> Orders/, /Front -> InnerFn/, /ByOutput -> Orders/, /BySsm -> Orders/, /Lost -> what SSM parameter \/else\/where names/, /Gone -> Bus of stack Far/]) assert.match(stdout, re);
+});
+
+const one = (name, doc) => { const f = path.join(tmp, name); fs.writeFileSync(f, JSON.stringify(doc)); return run(f); };
+
+test('a template that two nested stacks use is fed by both', () => {
+  const w = (n, d) => fs.writeFileSync(path.join(tmp, 'twice', n), JSON.stringify(d)); fs.mkdirSync(path.join(tmp, 'twice'));
+  const stack = (t) => ({ Type: 'AWS::CloudFormation::Stack', Properties: { TemplateURL: 'child.template.json', Parameters: { Tbl: { Ref: t } } } });
+  w('root.template.json', { Resources: { TableA: { Type: 'AWS::DynamoDB::Table' }, TableB: { Type: 'AWS::DynamoDB::Table' }, A: stack('TableA'), B: stack('TableB') } });
+  w('child.template.json', { Parameters: { Tbl: { Type: 'String' } }, Resources: { Fn: { Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: { T: { Ref: 'Tbl' } } } } } } });
+  const { stdout } = run(path.join(tmp, 'twice'));
+  assert.match(stdout, /Fn -> TableA/); assert.match(stdout, /Fn -> TableB/);
+});
+
+test('a setting given by reference prints as the name it refers to', () => {
+  const { stdout } = one('byref.json', { Resources: {
+    Task: { Type: 'AWS::ECS::TaskDefinition', Properties: { ContainerDefinitions: [{ Name: { Ref: 'ServiceName' }, PortMappings: [{ ContainerPort: 80 }] }] } },
+    Asg: { Type: 'AWS::AutoScaling::AutoScalingGroup', Properties: { MinSize: 1, MaxSize: { Ref: 'MaxHosts' } } },
+    T: { Type: 'AWS::DynamoDB::Table', Properties: { KeySchema: [{ AttributeName: { 'Fn::Sub': '${Key}Id' } }] } } } });
+  assert.doesNotMatch(stdout, /\[object/);
+  for (const re of [/container ServiceName :80/, /1 to MaxHosts instances/, /key \$\{Key\}Id/]) assert.match(stdout, re);
+});
+
+test('names that lead back to themselves, and empty or odd entries, stop nothing', () => {
+  const env = (v) => ({ Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: { V: v } } } });
+  const loop = one('loop.json', { Resources: { P: { Type: 'AWS::SSM::Parameter', Properties: { Name: '/a', Value: '{{resolve:ssm:/a}}' } }, Fn: env('{{resolve:ssm:/a}}') } });
+  assert.equal(loop.status, 0, loop.stderr);
+  const odd = one('odd.json', { Transform: 'AWS::Serverless-2016-10-31', Globals: null, Outputs: { O: null }, Resources: { L: { Type: ['AWS::S3::Bucket'] }, Pipe: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Stages: [null] } },
+    F: { Type: 'AWS::Serverless::Function', Properties: { Events: { E: null } } }, G: { Type: 'AWS::EC2::SecurityGroup', Properties: { SecurityGroupIngress: [null] } } } });
+  assert.equal(odd.status, 0, odd.stderr); assert.match(odd.stdout, /AWS Lambda: F/);
+});

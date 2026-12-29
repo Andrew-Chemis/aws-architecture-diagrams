@@ -1,7 +1,7 @@
 {
   "services": { "Elastic Load Balancing": 1, "Amazon ECS": 1, "Amazon Aurora": 1 },
   "optional": ["Amazon S3"],
-  "labels": ["VPC", "Public subnet", "Private subnet", "NAT gateway", "Internet gateway"],
+  "labels": ["VPC", "10.0.0.0/24", "10.0.1.0/24", "10.0.5.0/24", "NAT gateway", "Internet gateway"],
   "connections": [
     ["Elastic Load Balancing", "Amazon ECS"],
     ["Amazon ECS", "Amazon Aurora"]
