@@ -15,7 +15,7 @@ subnet") with their address ranges. One attempt per case shows that the skill ca
 # Against Claude alone
 
 2026-12-29, Claude Opus 5.6 at medium effort, `claude -p` in an empty folder with no settings, servers or other plugins
-loaded. The request was only "make an aws architecture diagram" for a public repository the skill had never been run on.
+loaded. The request was one line asking for an architecture diagram of a public repository the skill had never been run on.
 For each repository: two runs without the skill, three with it. After each round the faults found were fixed, and the next round used
 three other repositories. Seconds are the model's own time. Two reviewers, also clean sessions, ranked the five pictures of a
 repository without knowing which was whose; they agreed on first place in eight of the nine.
