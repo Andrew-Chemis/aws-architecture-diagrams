@@ -6,7 +6,8 @@ description: Draw an AWS architecture diagram with the official AWS Architecture
 # AWS architecture diagram
 
 You write a short layout file. `draw.mjs` places it, routes and labels the lines, checks the result, and embeds AWS's official
-icons. `$S` below is the `scripts/` folder beside this file; it needs Node 22+.
+icons. `$S` below is the `scripts/` folder beside this file; it needs Node 22+. If the shell says `node: command not found`, run
+`sh $S/node.sh draw.mjs ...` in its place: it finds an installed Node, so do not search the disk for one.
 
 ## Steps
 
