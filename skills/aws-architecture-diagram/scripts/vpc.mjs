@@ -6,7 +6,7 @@ import { rows as trafficRows } from './traffic.mjs';
 
 const BOLD = 13, RAIL = 14, SUB = 12, RED = '#C7162B', TEAL = '#007F80', VPC = '#8C4FFF';
 const LOOK = { public: ['#F2F6E8', '#56740D', 'Public-subnet_32'], private: ['#E6F6F7', TEAL, 'Private-subnet_32'] };
-export const isKind = (text) => /^\s*tier\s/m.test(text);
+export const isKind = (text) => /^\s*tier\s+(public|private)\s/m.test(text);
 
 export function read(text) {
   const doc = { title: '', subtitle: '', notes: [], flows: [], vpc: ['VPC'], zones: ['Availability Zone 1', 'Availability Zone 2'], tiers: [], entry: null, lines: [] }, errors = [], ids = new Map();
@@ -55,6 +55,7 @@ export function read(text) {
     if (!l.a || !l.b) continue;
     if (l.a.kind === 'nat' || l.b.kind === 'entry') errors.push(`line ${l.line}: leave this out; a line to a NAT gateway goes on to the internet gateway by itself`);
     else if (l.b.kind === 'nat' && l.a.kind !== 'service') errors.push(`line ${l.line}: only a service has a line to a NAT gateway`);
+    else if (l.b.kind === 'nat' && l.a.inZone.length && !l.b.zones.some((z) => l.a.inZone[z])) errors.push(`line ${l.line}: "${l.from}" and "${l.to}" are in different zones; draw this one with columns and rows as in SKILL.md, or give both a zone in common`);
     else if (l.a === l.b) errors.push(`line ${l.line}: a line from "${l.from}" to itself`);
   }
   if (nats.length > 1) errors.push('NAT gateways in one tier only');
@@ -199,6 +200,6 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     out.push(...under.out); ({ right, bottom } = under);
   }
   if (rows.some(({ s }) => s.rest.some((l) => l.startsWith('sg:')))) notes.unshift('Red names are security groups.');
-  return page({ ...doc, notes }, { right, bottom, out: [...out, ...over], says: doc.lines.map((l) => `${goes(l)}${l.label ? ` (${l.label})` : ''}`).join('; '),
+  return page({ ...doc, notes, look: 'tiers' }, { right, bottom, out: [...out, ...over], says: doc.lines.map((l) => `${goes(l)}${l.label ? ` (${l.label})` : ''}`).join('; '),
     lines: doc.flows.map((f, k) => ({ cls: `f${k}`, color: f.color, dash: f.dash, name: doc.lines.some((l) => l.style === f) ? f.name : '' })) });
 }

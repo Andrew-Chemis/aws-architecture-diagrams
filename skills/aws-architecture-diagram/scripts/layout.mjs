@@ -17,8 +17,10 @@ export const GROUP_REACH = 8; // the same, for a group's border
 const WIDTHS = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
   1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
   333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+/** Characters as wide as they are high: Chinese, Japanese, Korean and emoji. */
+export const FULL = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u;
 /** The width of a line of text, in pixels. */
-export const wide = (s, size, bold) => Math.ceil([...s].reduce((n, c) => n + (WIDTHS[c.charCodeAt(0) - 32] ?? 600), 0) * size / 1000 * (bold ? 1.07 : 1));
+export const wide = (s, size, bold) => Math.ceil([...s].reduce((n, c) => n + (WIDTHS[c.charCodeAt(0) - 32] ?? (FULL.test(c) ? 1000 : 600)), 0) * size / 1000 * (bold ? 1.07 : 1));
 
 const meets = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 const inside = (a, b, pad = 0) => a.x0 >= b.x0 + pad && a.x1 <= b.x1 - pad && a.y0 >= b.y0 + pad && a.y1 <= b.y1 - pad;

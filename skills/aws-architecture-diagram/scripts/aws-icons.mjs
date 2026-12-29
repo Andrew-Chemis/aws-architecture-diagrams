@@ -223,12 +223,17 @@ const HAS_ID = 'shows an account ID or an ARN; take it out, or pass --allow-ids 
 /** What must not be in a layout file, comments and all: it is committed too, and a drawing refused later would leave it in a second file. */
 export const leaks = (text, allowIds) => [...(SECRET.test(text) ? [HAS_SECRET] : []), ...(allowIds ? [] : text.split('\n').flatMap((l, i) => (ACCOUNT.test(l) ? [`line ${i + 1} ${HAS_ID}`] : [])))];
 
+// A source without what it only says: the words of a label, the title and the description, and what a line or an icon is tied to. A tag is read
+// attribute by attribute, so a ">" or a ` from=` inside another value hides nothing.
+const SAID = new RegExp(`(<(text|title|desc)\\b${IN_TAG}>)[^<]*(?=</\\2>)`, 'g'), TAG = new RegExp(`<[a-z][\\w-]*${IN_TAG}>`, 'gi');
+const quiet = (s) => s.replace(SAID, '$1').replace(TAG, (tag) => tag.replace(/(\s[^\s=>"'/]+\s*=\s*)(?:"[^"]*"|'[^']*')/g, (all, name) => (/^\sfrom\s*=/.test(name) ? '' : all)));
+
 // What an SVG source may hold: a still, self-contained picture made of the shapes this helper reads.
 function sourceRules({ root, bare: all, body: drawn, title, desc }) {
-  // What a label says is no code, and neither is what a line or a node is tied to.
-  const quiet = (s) => s.replace(/(<text\b[^>]*>)[^<]*(?=<\/text>)/g, '$1').replace(/\sfrom\s*=\s*"[^"<]*"/g, ''), [bare, body] = [quiet(all), quiet(drawn)];
+  const [bare, body] = [quiet(all), quiet(drawn)];
   const rules = [
     [root.role !== 'img' || !title || !desc, 'root <svg> needs role="img", a <title> and a <desc>'],
+    [/<[a-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*(?:"[^"<]*<|'[^'<]*<)/i.test(all), 'a "<" inside an attribute is not valid in SVG; write &lt;'],
     [/\stransform\s*=/.test(bare), 'no transforms: an icon must not be rotated, flipped or skewed, and positions are read as written'],
     [/\sfilter\s*=|<filter|drop-shadow/.test(bare), 'no shadows or filters'],
     [/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(all), 'a bare "&" is not valid in SVG; write &amp;'],
@@ -414,7 +419,7 @@ export function embed(input, output, flags) {
   let count = 0;
   const boxes = new RegExp(`<rect\\b${IN_TAG}>`, 'g');
   const svg = src.replace(boxes, (tag) => tag.replace(/\sfrom\s*=\s*(?:"[^"]*"|'[^']*')/, '')).replace(ICON_OR_COMMENT, (tag) => {
-    if (tag.startsWith('<!--')) return /^<!--\s*left out:/i.test(tag) ? '' : tag; // a note for `compare`, not for the reader
+    if (tag.startsWith('<!--')) return /^<!--\s*(left out|not drawn):/i.test(tag) ? '' : tag; // a note for `compare`, not for the reader
     const { name, x, y, size } = attrs(tag);
     count++;
     return `<image x="${x}" y="${y}" width="${size}" height="${size}" href="data:image/svg+xml;base64,${fs.readFileSync(index[name]).toString('base64')}"/>`;

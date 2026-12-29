@@ -1,5 +1,5 @@
 // What both kinds of layout file share: reading a line of one, wrapping text, and the page round a drawing with its title, legend and notes.
-import { wide } from './layout.mjs';
+import { FULL, wide } from './layout.mjs';
 
 export const INK = '#232F3E', MUTED = '#5F6B7A';
 export const COLORS = { ink: INK, blue: '#0972D3', purple: '#A21CAF', green: '#2E7D32', grey: MUTED, gray: MUTED };
@@ -15,7 +15,9 @@ export function tokens(line) {
 export function wrap(s, width, size = 12) {
   const lines = [''];
   for (const w of s.split(' ')) { const next = `${lines.at(-1)} ${w}`.trim(); if (wide(next, size) > width) lines.push(w); else lines[lines.length - 1] = next; }
-  return lines.filter((l, k) => l || k);
+  // A script written without spaces breaks between any two characters.
+  const cut = (l) => [...l].reduce((all, c) => (wide(all.at(-1) + c, size) > width ? [...all, c] : [...all.slice(0, -1), all.at(-1) + c]), ['']);
+  return lines.filter((l, k) => l || k).flatMap((l) => (FULL.test(l) && wide(l, size) > width ? cut(l) : [l]));
 }
 
 /** The whole SVG source round a drawing. `lines` are the looks of its lines, by class; one with a `name` is explained in the legend. */
@@ -39,7 +41,7 @@ export function page(doc, { right, bottom, says, out, lines }) {
   if (doc.title) head.push(`  <text class="title" x="40" y="48">${esc(doc.title)}</text>`);
   if (doc.subtitle) head.push(`  <text class="subtitle" x="40" y="${doc.title ? 70 : 48}">${esc(doc.subtitle)}</text>`);
   const marker = (f) => `    <marker id="a-${f.cls}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="${f.color}"/></marker>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" role="img"${doc.steps ? ' class="steps"' : ''} viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img"${doc.look ? ` class="${doc.look}"` : ''} viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif">
   <title>${esc(doc.title || 'AWS architecture')}</title>
   <desc>${esc(`${doc.subtitle ? `${doc.subtitle}. ` : ''}${says || doc.title || 'AWS architecture'}`)}</desc>
   <defs>

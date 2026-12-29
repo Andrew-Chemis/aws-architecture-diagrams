@@ -6,7 +6,7 @@ import { COLORS, esc, INK, MUTED, page, tokens, up, wrap } from './text.mjs';
 const TITLE = 15, NAME = 13, SUB = 11, TEXT = 12, ROW = 40, PAD = 12, M = 40;
 const EVENT = /eventbridge|event|sqs|sns|stream|kinesis|kafka|msk|queue|topic/i;
 
-export const isKind = (text) => /^\s*step\s/m.test(text);
+export const isKind = (text) => /^\s*step\s+"/m.test(text);
 
 export function read(text) {
   const doc = { title: '', subtitle: '', notes: [], steps: [], table: null }, errors = [], open = [];
@@ -154,7 +154,7 @@ export function svg(doc, iconOf) {
       let ry = area.y + 56;
       for (const r of half.cells) {
         out.push(`  <rect x="${x}" y="${ry}" width="${half.w}" height="1" fill="#D5DBE1"/>`);
-        r.forEach((c, k) => c.forEach((l, j) => text(at[k], ry + 18 + 16 * j, l, TEXT, { bold: !k, fill: k ? INK : COLORS.purple })));
+        r.forEach((c, k) => c.forEach((l, j) => text(at[k], ry + 18 + 16 * j, l, TEXT, { cls: 'cell', bold: !k, fill: k ? INK : COLORS.purple })));
         ry += 12 + 16 * r.at(-1).length;
       }
     }
@@ -168,6 +168,6 @@ export function svg(doc, iconOf) {
     over.push(`  <path class="edge ${event ? 'event' : 'next'}" from="${esc(s.name)} -> ${esc(steps[k + 1].name)}" d="M${X[k] + w + 4} ${lineY} H${X[k + 1] - 4}"/>`);
     says.push(`${s.name} to ${steps[k + 1].name} (${lines.join(' ')})`);
   });
-  return page({ ...doc, steps: true }, { right, bottom: y, says: says.join('; '), out: [...out, ...over], lines: [
+  return page({ ...doc, look: 'steps' }, { right, bottom: y, says: says.join('; '), out: [...out, ...over], lines: [
     ['event', COLORS.purple, '6 4'], ['next', COLORS.blue], ['call', COLORS.green]].map(([cls, color, dash]) => ({ cls, color, dash })) });
 }

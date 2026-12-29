@@ -183,3 +183,26 @@ test('a way says nothing the map does not', () => {
 });
 
 test('--traffic on a map without a way asks for one instead of leaving the traffic out', () => assert.match(draw(NET, '--traffic').stderr, /way internet alb service db/));
+
+test('a title or a label may hold words that look like code', () => {
+  assert.equal(draw('title "Orders where online = true"\na lambda "A" @1,1\nb lambda "B" @2,1\na -> b "SNS filter = paid"').stderr, '');
+});
+
+test('a mistake that would leave nothing to draw is named, not a crash', () => {
+  const errors = (text) => read(text).errors.join('\n');
+  assert.match(errors('a list "orders" @1,1 {\n}'), /line 1: the list "a" is empty/);
+  assert.match(errors('a lambda "A" @2-1,1'), /line 1: @2-1,1 runs backwards/);
+  assert.match(errors('title "Only a title"'), /nothing to draw/);
+  assert.match(errors('note lambda "Notes" @1,1'), /line 1: "note" is a word of this file/);
+});
+
+test('a thing may be called step or tier', () => {
+  for (const id of ['step', 'tier']) assert.equal(draw(`${id} card "Free tier" @1,1\nfn lambda "A" @2,1\n${id} -> fn`).stderr, '');
+});
+
+test('Japanese and emoji are measured at their full width', () => {
+  const r = draw('title "注文を受け付けて在庫を引き当て配送を手配するサーバーレスの注文処理システムの全体像と流れ"\na card:lambda "注文を作成する関数" "在庫を確認してから注文を保存する" @1,1\nb lambda "🚚🚚🚚🚚" @2,1\na -> b "注文作成イベント"');
+  assert.equal(r.stderr, '');
+  const card = r.src.match(/class="card"[^>]* width="(\d+)"/), page = r.src.match(/viewBox="0 0 (\d+)/);
+  assert.ok(+card[1] >= 16 * 11, `card ${card[1]}`); assert.ok(+page[1] >= 40 + 41 * 20, `page ${page[1]}`);
+});

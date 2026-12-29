@@ -50,7 +50,7 @@ test('two versions: what was renamed and moved, and nothing else', () => {
 
 // Drawn from a layout file, with stand-in icons.
 const icons = path.join(tmp, 'icons'); fs.mkdirSync(icons);
-for (const n of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-Simple-Storage-Service_48', 'Arch_Amazon-EventBridge_48']) fs.writeFileSync(path.join(icons, `${n}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
+for (const n of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-Simple-Storage-Service_48', 'Arch_Amazon-EventBridge_48', 'Res_Amazon-VPC_Internet-Gateway_48', 'AWS-Cloud-logo_32', 'Virtual-private-cloud-VPC_32', 'Private-subnet_32']) fs.writeFileSync(path.join(icons, `${n}.svg`), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#ED7100"/></svg>');
 const drawn = (name, text) => {
   fs.writeFileSync(path.join(tmp, `${name}.txt`), text);
   const r = spawnSync('node', [`${root}skills/aws-architecture-diagram/scripts/draw.mjs`, path.join(tmp, `${name}.txt`)], { env: { ...process.env, AWS_ICONS_DIR: icons }, encoding: 'utf8' });
@@ -84,6 +84,25 @@ test('a drawing from a layout file is tied to its templates by its names', () =>
 test('a drawing of numbered steps is held against the services, not the connections', () => {
   const r = run(drawn('steps', 'step "Order" {\n  lambda "CreateOrder"\n  dynamodb "Orders"\n}\nthen eventbridge "OrderCreated"\nstep "Keep" {\n  dynamodb "T9"\n  s3 "AuditLog"\n}'), orders);
   assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /connections are not compared/);
+});
+
+const template_ = (name, body) => { const f = path.join(tmp, name); fs.writeFileSync(f, JSON.stringify({ Resources: body })); return f; };
+const fn = { Type: 'AWS::Lambda::Function' }, table = { Type: 'AWS::DynamoDB::Table' }, queue = { Type: 'AWS::SQS::Queue' };
+
+test('a name is no drawing: not in a title or a note, not on another service, not as a line that ends at a group', () => {
+  const missing = (name, map, resources, lacks) => { const r = run(drawn(name, map), template_(`${name}.json`, resources)); assert.equal(r.status, 1, `${name}: ${r.stdout}`); assert.match(r.stdout, lacks); };
+  missing('title', 'title "Orders API"\na lambda "CreateOrder" @1,1', { CreateOrder: fn, Orders: table }, /Orders \(Amazon DynamoDB\) is in the templates/);
+  missing('note', 'a lambda "CreateOrder" @1,1\nnote "Lines carry events. Customer data stays in one region."', { CreateOrder: fn, Data: { Type: 'AWS::S3::Bucket' }, Events: { Type: 'AWS::Events::EventBus' } }, /Data \(Amazon S3\)[\s\S]*Events \(Amazon EventBridge\)/);
+  missing('other', 'a lambda "CreateOrder" @1,1\nb dynamodb "Orders" @2,1', { CreateOrder: fn, OrdersQueue: queue }, /OrdersQueue \(Amazon SQS\) is in the templates/);
+  missing('group', 'c lambda "CreateOrder" @1,1\norders group "Fulfilment" {\n  w lambda "Worker" @2,1\n}\nc -> orders "sends"', { CreateOrder: { ...fn, Properties: { DeadLetterConfig: { TargetArn: { 'Fn::GetAtt': ['OrdersQueue', 'Arn'] } } } }, Worker: fn, OrdersQueue: queue }, /OrdersQueue \(Amazon SQS\) is in the templates/);
+});
+
+test('the names between the zones of a VPC, and the short names of services, are matched', () => {
+  const vpc = drawn('tiers', 'vpc "VPC"\ntier private "App" {\n  svc lambda "Orders function"\n  each "Copy"\n  data dynamodb "Orders table"\n}\nsvc -> data "writes"');
+  const role = { Role: { Type: 'AWS::IAM::Role', Properties: { Policies: [{ PolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'dynamodb:PutItem', Resource: { 'Fn::GetAtt': ['OrdersTable', 'Arn'] } }] } }] } } };
+  const r = run(vpc, template_('tiers.json', { OrdersFunction: { ...fn, Properties: { Role: { 'Fn::GetAtt': ['Role', 'Arn'] } } }, OrdersTable: table, ...role }));
+  assert.match(r.stdout, /2 of 2 resources drawn, 1 of 1 connections/);
+  assert.equal(run(drawn('s3', 'a s3 "Audit log" @1,1'), template_('s3.json', { AuditLog: { Type: 'AWS::S3::Bucket' } })).status, 0);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

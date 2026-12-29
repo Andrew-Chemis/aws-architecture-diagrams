@@ -36,7 +36,8 @@ const NETWORK = { __proto__: null, 'AWS::EC2::InternetGateway': 'internet gatewa
 // The settings a reader of the picture asks about, by type: `p` holds the properties, `name(value)` the things a value refers to.
 const said = (v) => (['string', 'number'].includes(typeof v) && String(v) ? String(v) : null);
 const port = (from, to = from) => (said(from) === null ? '' : `:${from}${to === from ? '' : `-${to}`}`);
-const rows = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+const rows = (v) => (Array.isArray(v) ? v : [v]).filter((x) => x !== null && x !== undefined && x !== '');
+const events = (p) => Object.values(p.Events ?? {}).filter((e) => e && typeof e === 'object');
 // What starts a SAM function: `on POST /orders`, `on rate(1 day)`, `on ecommerce.orders OrderCreated`.
 const onEvent = ({ Type, Properties: e = {} }) => {
   const what = [e.Method && String(e.Method).toUpperCase(), e.Path, e.Schedule, ...rows(e.Pattern?.source), ...rows(e.Pattern?.['detail-type'])].filter(said).join(' ');
@@ -56,7 +57,7 @@ const DETAILS = {
   'AWS::ECS::TaskDefinition': (p) => [said(p.Cpu) && `${p.Cpu} CPU units`, said(p.Memory) && `${p.Memory} MB`, ...rows(p.ContainerDefinitions).map((c) => `container ${c.Name}${rows(c.PortMappings).map((m) => ` ${port(m.ContainerPort)}`).join('')}`)],
   'AWS::Events::Rule': (p) => [p.ScheduleExpression, ...rows(p.EventPattern?.source), ...rows(p.EventPattern?.['detail-type']), ...rows(p.EventPattern?.detail?.referenceName).map((r) => `branch ${said(r)}`)],
   'AWS::Scheduler::Schedule': (p) => [p.ScheduleExpression],
-  'AWS::Lambda::Function': (p) => [p.Handler, p.Runtime, said(p.MemorySize) && `${p.MemorySize} MB`, said(p.Timeout) && `${p.Timeout} s`], 'AWS::Serverless::Function': (p) => [p.Handler, p.Runtime, said(p.MemorySize) && `${p.MemorySize} MB`, ...Object.values(p.Events || {}).map(onEvent)],
+  'AWS::Lambda::Function': (p) => [p.Handler, p.Runtime, said(p.MemorySize) && `${p.MemorySize} MB`, said(p.Timeout) && `${p.Timeout} s`], 'AWS::Serverless::Function': (p) => [p.Handler, p.Runtime, said(p.MemorySize) && `${p.MemorySize} MB`, ...events(p).map(onEvent)],
   'AWS::AppSync::Resolver': (p, name) => [`${said(p.TypeName) ?? ''}.${said(p.FieldName) ?? ''}`, name(p.DataSourceName) && `from ${name(p.DataSourceName)}`],
   'AWS::DynamoDB::Table': (p) => [rows(p.KeySchema).map((k) => k.AttributeName).join(' + ') && `key ${rows(p.KeySchema).map((k) => k.AttributeName).join(' + ')}`, p.StreamSpecification && 'stream', p.BillingMode === 'PAY_PER_REQUEST' && 'on-demand'],
   'AWS::DynamoDB::GlobalTable': (p) => [rows(p.KeySchema).length && `key ${rows(p.KeySchema).map((k) => k.AttributeName).join(' + ')}`, p.StreamSpecification && 'stream', p.BillingMode === 'PAY_PER_REQUEST' && 'on-demand'],
@@ -71,7 +72,7 @@ const DETAILS = {
   'AWS::CloudFront::Distribution': (p) => rows(p.DistributionConfig?.CacheBehaviors).map((b) => b.PathPattern),
   'AWS::SQS::Queue': (p) => [String(p.FifoQueue) === 'true' && 'FIFO', said(p.RedrivePolicy?.maxReceiveCount) && `dead letter after ${p.RedrivePolicy.maxReceiveCount}`],
   'AWS::S3::Bucket': (p) => [...rows(p.BucketEncryption?.ServerSideEncryptionConfiguration).map((r) => r.ServerSideEncryptionByDefault?.SSEAlgorithm), p.VersioningConfiguration?.Status === 'Enabled' && 'versioned'],
-  'AWS::StepFunctions::StateMachine': (p) => [p.StateMachineType], 'AWS::Serverless::StateMachine': (p) => [p.Type, ...Object.values(p.Events || {}).map(onEvent)],
+  'AWS::StepFunctions::StateMachine': (p) => [p.StateMachineType], 'AWS::Serverless::StateMachine': (p) => [p.Type, ...events(p).map(onEvent)],
 };
 
 function files(input) {
@@ -86,7 +87,15 @@ function read(file) {
   let doc;
   const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
   try { doc = /^\s*\{/.test(text) && !/\.ya?ml$/i.test(file) ? JSON.parse(text) : parseYaml(text); } catch (e) { die(`${file}: cannot read it as a template (${e.message}). Read this file yourself, and Terraform too.`); }
-  if (!doc?.Resources) die(`${file}: no Resources, so not a CloudFormation template`);
+  if (!doc?.Resources || typeof doc.Resources !== 'object') die(`${file}: no Resources, so not a CloudFormation template`);
+  // A setting may be a reference. Printed inside a sentence it reads as the name it refers to.
+  const spell = (v) => {
+    if (!v || typeof v !== 'object') return;
+    const [[k, x] = [], ...more] = Object.entries(v);
+    if (!Array.isArray(v) && !more.length && /^(Ref|Fn::\w+)$/.test(k)) Object.defineProperty(v, 'toString', { value: () => (k === 'Ref' ? String(x) : k === 'Fn::GetAtt' ? [x].flat().join('.') : k === 'Fn::Sub' ? String([x].flat()[0]) : 'not stated') });
+    Object.values(v).forEach(spell);
+  };
+  spell(doc.Resources);
   if (/^AWS::Serverless/.test([doc.Transform].flat().find((x) => /^AWS::Serverless/.test(x)) ?? '')) sam(doc);
   return { file, doc };
 }
@@ -94,8 +103,8 @@ function read(file) {
 // What SAM makes of a template on deploy and a reader of the picture needs: the settings all functions share, the API behind an event that
 // names none, and the rule behind a schedule.
 function sam(doc) {
-  const { Resources: all, Globals: shared = {} } = doc, both = (a, b) => (a && b && [a, b].every((v) => typeof v === 'object' && !Array.isArray(v)) ? { ...a, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, both(a[k], v)])) } : b ?? a);
-  for (const r of Object.values(all)) if (r?.Type?.startsWith('AWS::Serverless::')) r.Properties = both(shared[r.Type.split('::')[2]], r.Properties) ?? {};
+  const { Resources: all } = doc, shared = doc.Globals ?? {}, both = (a, b) => (a && b && [a, b].every((v) => typeof v === 'object' && !Array.isArray(v)) ? { ...a, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, both(a[k], v)])) } : b ?? a);
+  for (const r of Object.values(all)) if (String(r?.Type).startsWith('AWS::Serverless::')) r.Properties = both(shared[r.Type.split('::')[2]], r.Properties) ?? {};
   for (const [id, r] of Object.entries(all)) for (const [name, e] of Object.entries(/^AWS::Serverless::(Function|StateMachine)$/.test(r?.Type) ? r.Properties.Events ?? {} : {})) {
     const at = { Api: ['RestApiId', 'ServerlessRestApi', 'Api'], HttpApi: ['ApiId', 'ServerlessHttpApi', 'HttpApi'] }[e?.Type];
     if (at && !e.Properties?.[at[0]]) { all[at[1]] ??= { Type: `AWS::Serverless::${at[2]}`, Properties: {} }; e.Properties = { ...e.Properties, [at[0]]: { Ref: at[1] } }; }
@@ -121,11 +130,13 @@ export function readSystem(inputs) {
   for (const t of templates) for (const [id, r] of Object.entries(t.doc.Resources)) all.set(key(t, id), { t, id, type: String(r?.Type ?? 'no type'), p: r?.Properties || {}, r: r ?? {} });
 
   // What a nested stack's template takes from the one around it and gives back, and what one stack reads of another by name.
-  const inner = new Map(), outer = new Map(), stored = new Map();
+  const inner = new Map(), outer = new Map(), stored = new Map(), busy = new Set();
+  // Follows a name to what it stands for elsewhere; a name that leads back to itself stands for nothing.
+  const through = (id, go) => { if (busy.has(id)) return; busy.add(id); try { go(); } finally { busy.delete(id); } };
   for (const [k, { t, type, p, r }] of all) {
     const file = type === 'AWS::CloudFormation::Stack' ? r.Metadata?.['aws:asset:path'] ?? p.TemplateURL : type === 'AWS::Serverless::Application' ? p.Location : null;
     const nested = said(file) && templates.find((x) => x !== t && path.resolve(x.file) === path.resolve(path.dirname(t.file), file));
-    if (nested) { inner.set(k, nested); outer.set(nested, { t, p: p.Parameters || {} }); }
+    if (nested) { inner.set(k, nested); outer.set(nested, [...(outer.get(nested) ?? []), { t, p: p.Parameters || {} }]); }
     if (type === 'AWS::SSM::Parameter' && said(p.Name)) stored.set(p.Name, { t, v: p.Value });
   }
   const stackCalled = (name) => templates.find((x) => path.basename(x.file).replace(/(\.nested)?\.template\.(json|ya?ml)$/, '') === name);
@@ -135,18 +146,18 @@ export function readSystem(inputs) {
   function refs(t, value, out = new Set()) {
     const add = (id, rest) => {
       const k = key(t, id), o = String(rest ?? '').match(/^Outputs\.(.+)$/)?.[1];
-      if (inner.has(k)) { if (o) refs(inner.get(k), inner.get(k).doc.Outputs?.[o]?.Value, out); } // what the nested stack gives, not the stack
+      if (inner.has(k)) { if (o) through(`${k}\0${o}`, () => refs(inner.get(k), inner.get(k).doc.Outputs?.[o]?.Value, out)); } // what the nested stack gives, not the stack
       else if (all.has(k)) out.add(k);
-      else if (outer.has(t) && Object.hasOwn(outer.get(t).p, id)) refs(outer.get(t).t, outer.get(t).p[id], out);
-      else { const named = stored.get(t.doc.Parameters?.[id]?.Default); if (named && /SSM/.test(t.doc.Parameters[id].Type)) refs(named.t, named.v, out); }
+      else if (outer.get(t)?.some((o) => Object.hasOwn(o.p, id))) through(`${k}\0in`, () => outer.get(t).forEach((o) => refs(o.t, o.p[id], out))); // a template used twice is fed by both
+      else { const named = stored.get(t.doc.Parameters?.[id]?.Default); if (named && /SSM/.test(t.doc.Parameters[id].Type)) through(named, () => refs(named.t, named.v, out)); }
     };
-    if (typeof value === 'string') { for (const [, name] of value.matchAll(SSM)) if (stored.has(name)) refs(stored.get(name).t, stored.get(name).v, out); }
+    if (typeof value === 'string') { for (const [, name] of value.matchAll(SSM)) if (stored.has(name)) through(stored.get(name), () => refs(stored.get(name).t, stored.get(name).v, out)); }
     else if (Array.isArray(value)) value.forEach((v) => refs(t, v, out));
     else if (value && typeof value === 'object')
       for (const [k, v] of Object.entries(value)) {
         if (k === 'Ref') add(v);
         else if (k === 'Fn::GetAtt') { const [id, ...rest] = [v].flat().join('.').split('.'); add(id, rest.join('.')); }
-        else if (k === 'Fn::GetStackOutput') { const from = stackCalled(v?.StackName); if (from) refs(from, from.doc.Outputs?.[v.OutputName]?.Value, out); }
+        else if (k === 'Fn::GetStackOutput') { const from = stackCalled(v?.StackName); if (from) through(`${from.file}\0${v.OutputName}`, () => refs(from, from.doc.Outputs?.[v.OutputName]?.Value, out)); }
         else if (k === 'Fn::ImportValue' && typeof v === 'string') (exported.get(v) || []).forEach((x) => out.add(x));
         else {
           if (k === 'Fn::Sub') for (const [, id, rest] of String(Array.isArray(v) ? v[0] : v).matchAll(/\$\{([\w]+)(?:\.([\w.]+))?\}/g)) add(id, rest);
@@ -157,7 +168,7 @@ export function readSystem(inputs) {
   }
   for (const t of templates)
     for (const o of Object.values(t.doc.Outputs || {}))
-      if (typeof o.Export?.Name === 'string') exported.set(o.Export.Name, [...refs(t, o.Value)]);
+      if (typeof o?.Export?.Name === 'string') exported.set(o.Export.Name, [...refs(t, o.Value)]);
 
   // The name a parameter gives to something in another stack: OrdersApiUrl and OrdersApiArn are both `OrdersApi`.
   const FOREIGN = /(Arn|Ur[li]|Endpoint|Name|Id|Ref)$/;
@@ -241,7 +252,7 @@ export function readSystem(inputs) {
     for (const [name, v] of Object.entries(p)) if (name.endsWith('DestinationConfiguration')) link([k], at(t, [v.BucketARN, v.DomainARN, v.ClusterJDBCURL, v.CollectionEndpoint]), 'delivers to');
   }
   for (const [k, { t, p }] of ofType('AWS::Serverless::Function', 'AWS::Serverless::StateMachine')) { // SAM writes triggers and grants on the function itself
-    for (const e of Object.values(p.Events || {})) link(at(t, e.Properties), [k], 'triggers');
+    for (const e of events(p)) link(at(t, e.Properties), [k], 'triggers');
     for (const s of rows(p.Policies)) if (s && typeof s === 'object' && !s.Statement) for (const [name, v] of Object.entries(s)) link([k], at(t, v), `allowed by ${name}`);
   }
 
@@ -275,7 +286,7 @@ export function readSystem(inputs) {
   for (const [k, r] of all) if (isNode(k)) for (const g of groupsOf(r)) members.set(g, [...(members.get(g) || []), k]);
   const rules = [
     ...ofType('AWS::EC2::SecurityGroupIngress').map(([, { t, p }]) => [t, refs(t, p.GroupId), p]),
-    ...ofType('AWS::EC2::SecurityGroup').flatMap(([k, { t, p }]) => [p.SecurityGroupIngress || []].flat().map((rule) => [t, [k], rule])),
+    ...ofType('AWS::EC2::SecurityGroup').flatMap(([k, { t, p }]) => [p.SecurityGroupIngress || []].flat().map((rule) => [t, [k], rule ?? {}])),
   ];
   for (const [t, into, rule] of rules)
     for (const from of refs(t, rule.SourceSecurityGroupId))
@@ -293,7 +304,7 @@ export function readSystem(inputs) {
     for (const x of params(t, p.Environment)) beyond(titled(k), x, ENVIRONMENT);
     if (!/^AWS::Serverless::(Function|StateMachine)$/.test(type)) continue;
     for (const x of params(t, rows(p.Policies).map((s) => rows(s?.Statement).map((q) => q.Resource)))) beyond(titled(k), x, 'allowed');
-    for (const e of Object.values(p.Events || {})) for (const x of params(t, e.Properties)) beyond(x, titled(k), onEvent(e) || 'triggers');
+    for (const e of events(p)) for (const x of params(t, e.Properties)) beyond(x, titled(k), onEvent(e) || 'triggers');
   }
   for (const [, { t, p }] of ofType('AWS::AppSync::DataSource')) for (const api of at(t, p.ApiId)) for (const x of params(t, [p.LambdaConfig, p.DynamoDBConfig, p.EventBridgeConfig, p.HttpConfig])) beyond(titled(api), x, 'data source');
   for (const [k, { t, p }] of ofType('AWS::Events::Rule')) for (const x of params(t, p.EventBusName)) beyond(x, titled(k), 'bus');
@@ -379,5 +390,5 @@ function print(inputs) {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const inputs = process.argv.slice(2);
   if (!inputs.length) die('usage: inventory.mjs <template.json | template.yaml | cdk.out>...');
-  print(inputs);
+  try { print(inputs); } catch (e) { die(`cannot make sense of these templates (${e.message}); read them yourself`); }
 }

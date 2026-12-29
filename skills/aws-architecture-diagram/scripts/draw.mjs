@@ -35,6 +35,7 @@ export function read(text) {
     if (first === undefined || first.startsWith('#')) return;
     const [a, b, c] = bare;
     if (a === '}') { if (!open.pop()) fail('a } with nothing open'); return; }
+    if (['title', 'subtitle', 'note', 'flow'].includes(a) && bare.some((w) => /^@\d/.test(w))) return fail(`"${a}" is a word of this file; give the thing another id`);
     if (a === 'title' || a === 'subtitle') { doc[a] = strings[0] ?? line.trim().slice(a.length + 1); return; }
     if (a === 'note') { doc.notes.push(strings[0] ?? line.trim().slice(5)); return; }
     if (a === 'way' && !strings.length) { doc.ways.push({ ids: bare.slice(1).filter((w) => w !== '->'), line: i + 1 }); return; }
@@ -52,6 +53,7 @@ export function read(text) {
     if (doc.items.has(a)) return fail(`"${a}" is used twice`);
     const [kind, icon] = b.split(':'), at = bare.find((w) => w.startsWith('@')), cells = at?.match(/^@(\d+)(?:-(\d+))?,(\d+)(?:-(\d+))?$/);
     if (at && !cells) fail(`${at} is not a place; write @column,row or @1-2,3-4`);
+    if (cells && (+cells[1] > +(cells[2] ?? cells[1]) || +cells[3] > +(cells[4] ?? cells[3]))) return fail(`${at} runs backwards; write the lower number first`);
     const item = { id: a, type: open.at(-1)?.kind === 'list' ? 'row' : ['card', 'list'].includes(kind) ? 'card' : GROUPS[kind] ? 'group' : 'node', kind, icon: ['card', 'list'].includes(kind) ? icon : GROUPS[kind] ? null : b, lines: strings, kids: [], parent: open.at(-1) ?? null, line: i + 1,
       color: bare.slice(2).map((w) => COLORS[w]).find(Boolean), from: bare.find((w) => w.startsWith('from:'))?.slice(5) };
     if (cells) { const [, c1, c2 = c1, r1, r2 = r1] = cells; item.cells = { c1: +c1, c2: +c2, r1: +r1, r2: +r2 }; }
@@ -68,6 +70,8 @@ export function read(text) {
     if (!item.lines.length) item.lines = ['node', 'row'].includes(item.type) ? [a] : [];
   });
   if (open.length) errors.push(`"${open.at(-1).id}" is never closed`);
+  if (!doc.items.size) errors.push('nothing to draw: a file needs at least one thing, such as fn lambda "Orders" @1,1');
+  for (const l of doc.items.values()) if (l.kind === 'list' && !l.kids.length) errors.push(`line ${l.line}: the list "${l.id}" is empty; name what is in it`);
   if (!doc.flows.length) doc.flows.push({ id: '', name: '', color: INK, dash: null });
   for (const e of doc.edges) {
     for (const end of [e.from, e.to]) if (!doc.items.has(end)) errors.push(`line ${e.line}: nothing is called "${end}"`);
@@ -607,8 +611,9 @@ async function main(args) {
     if (args.includes('--drawio')) drawio(`${base}.src.svg`, `${to}.drawio`, flags);
     if (!await png(`${to}.svg`, `${to}.png`)) console.log(NO_BROWSER);
   };
-  // `# left out: AuditLog` in the layout file is a note for compare.mjs, so the source keeps it.
-  const save = (svg) => fs.writeFileSync(`${base}.src.svg`, svg.replace('</defs>', () => ['</defs>', ...[...written.matchAll(/^\s*#\s*(left out:.*)$/gim)].map((m) => `  <!-- ${m[1].replace(/--+/g, '-').trim()} -->`)].join('\n')));
+  // `# left out: AuditLog` in the layout file, and a note that says what is not drawn, are for compare.mjs too, so the source keeps them.
+  const omitted = () => [...[...written.matchAll(/^\s*#\s*(left out:.*)$/gim)].map((m) => m[1]), ...doc.notes.filter((n) => /^(not (drawn|shown)|left out)\b/i.test(n)).map((n) => `not drawn: ${n}`)];
+  const save = (svg) => fs.writeFileSync(`${base}.src.svg`, svg.replace('</defs>', () => ['</defs>', ...omitted().map((m) => `  <!-- ${m.replace(/--+/g, '-').trim()} -->`)].join('\n')));
   // The colour of a service's own tile, for the border of its card.
   const mainColor = (name) => fs.readFileSync(index[name], 'utf8').match(/fill="(#[\dA-Fa-f]{6})"/)?.[1].toUpperCase().replace('#FFFFFF', INK) ?? INK;
   if (args.includes('--traffic') && kind === journey) die(`${input}: the steps already show which way requests go; --traffic is for a map or a VPC`);

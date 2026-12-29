@@ -194,3 +194,32 @@ test('a link through a nested stack, a stack output or an SSM parameter is follo
   assert.equal(stderr, '');
   for (const re of [/InnerFn -> Orders/, /Front -> InnerFn/, /ByOutput -> Orders/, /BySsm -> Orders/, /Lost -> what SSM parameter \/else\/where names/, /Gone -> Bus of stack Far/]) assert.match(stdout, re);
 });
+
+const one = (name, doc) => { const f = path.join(tmp, name); fs.writeFileSync(f, JSON.stringify(doc)); return run(f); };
+
+test('a template that two nested stacks use is fed by both', () => {
+  const w = (n, d) => fs.writeFileSync(path.join(tmp, 'twice', n), JSON.stringify(d)); fs.mkdirSync(path.join(tmp, 'twice'));
+  const stack = (t) => ({ Type: 'AWS::CloudFormation::Stack', Properties: { TemplateURL: 'child.template.json', Parameters: { Tbl: { Ref: t } } } });
+  w('root.template.json', { Resources: { TableA: { Type: 'AWS::DynamoDB::Table' }, TableB: { Type: 'AWS::DynamoDB::Table' }, A: stack('TableA'), B: stack('TableB') } });
+  w('child.template.json', { Parameters: { Tbl: { Type: 'String' } }, Resources: { Fn: { Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: { T: { Ref: 'Tbl' } } } } } } });
+  const { stdout } = run(path.join(tmp, 'twice'));
+  assert.match(stdout, /Fn -> TableA/); assert.match(stdout, /Fn -> TableB/);
+});
+
+test('a setting given by reference prints as the name it refers to', () => {
+  const { stdout } = one('byref.json', { Resources: {
+    Task: { Type: 'AWS::ECS::TaskDefinition', Properties: { ContainerDefinitions: [{ Name: { Ref: 'ServiceName' }, PortMappings: [{ ContainerPort: 80 }] }] } },
+    Asg: { Type: 'AWS::AutoScaling::AutoScalingGroup', Properties: { MinSize: 1, MaxSize: { Ref: 'MaxHosts' } } },
+    T: { Type: 'AWS::DynamoDB::Table', Properties: { KeySchema: [{ AttributeName: { 'Fn::Sub': '${Key}Id' } }] } } } });
+  assert.doesNotMatch(stdout, /\[object/);
+  for (const re of [/container ServiceName :80/, /1 to MaxHosts instances/, /key \$\{Key\}Id/]) assert.match(stdout, re);
+});
+
+test('names that lead back to themselves, and empty or odd entries, stop nothing', () => {
+  const env = (v) => ({ Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: { V: v } } } });
+  const loop = one('loop.json', { Resources: { P: { Type: 'AWS::SSM::Parameter', Properties: { Name: '/a', Value: '{{resolve:ssm:/a}}' } }, Fn: env('{{resolve:ssm:/a}}') } });
+  assert.equal(loop.status, 0, loop.stderr);
+  const odd = one('odd.json', { Transform: 'AWS::Serverless-2016-10-31', Globals: null, Outputs: { O: null }, Resources: { L: { Type: ['AWS::S3::Bucket'] }, Pipe: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Stages: [null] } },
+    F: { Type: 'AWS::Serverless::Function', Properties: { Events: { E: null } } }, G: { Type: 'AWS::EC2::SecurityGroup', Properties: { SecurityGroupIngress: [null] } } } });
+  assert.equal(odd.status, 0, odd.stderr); assert.match(odd.stdout, /AWS Lambda: F/);
+});

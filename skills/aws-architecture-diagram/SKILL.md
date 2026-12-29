@@ -75,7 +75,7 @@ ship -> table request "PutItem"
 - **Flow:** `flow id colour dashed "Legend text"`. Colours: `blue`, `purple`, `green`, `grey`, `ink`.
 - **Way:** `way internet alb service db` adds a row of icons under the map with the way a request takes, along lines the map has. One for each
   kind of traffic, only when the person asks for the traffic flow.
-- `#` starts a comment. An id is one word. Labels: up to 24 characters a line.
+- `#` starts a comment. An id is one word, not `title`, `note` or `flow`. Labels: up to 24 characters a line.
 
 ## Placing
 

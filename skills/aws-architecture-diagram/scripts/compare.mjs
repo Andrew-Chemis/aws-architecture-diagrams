@@ -16,6 +16,10 @@ const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); retur
 const flat = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
 const KIND = /(function|lambda|fn|handler|table|queue|topic|bucket|api|service|statemachine|cluster|repository|distribution|userpool|eventbus)$/;
 const short = (s) => { const f = flat(s), cut = f.replace(KIND, ''); return cut.length > 2 ? cut : f; };
+// Whether an icon, by its file name, is the picture of a service: AWS's files spell the short names out, and some services have more than one.
+const SPELT = { s3: 'simplestorageservice', sqs: 'simplequeueservice', sns: 'simplenotificationservice', ecs: 'elasticcontainerservice|fargate', eks: 'elastickubernetesservice', ecr: 'elasticcontainerregistry', msk: 'managedstreamingforapachekafka',
+  aurora: 'aurora|rds', rds: 'rds|aurora', rdsproxy: 'rds', ec2autoscaling: 'ec2|autoscaling', kinesisdatastreams: 'kinesis', sagemakerai: 'sagemaker', opensearchservice: 'opensearch', datafirehose: 'firehose' };
+const pictures = (icon, service) => { const name = flat(service.replace(/^(Amazon|AWS) /, '')); return (SPELT[name] ?? name).split('|').some((n) => flat(icon).includes(n)); };
 const PHYSICAL = ['Name', 'FunctionName', 'TableName', 'QueueName', 'TopicName', 'BucketName', 'RepositoryName', 'ServiceName', 'StateMachineName', 'UserPoolName', 'PipelineName', 'DBClusterIdentifier', 'DomainName'];
 
 /** A diagram against its templates: `problems` are disagreements, `notes` are for a person to judge, and the counts score a drawing. */
@@ -31,39 +35,53 @@ export function againstTemplates(file, inputs) {
   const loose = [];
   // The names a resource goes by: the inventory's whole name, its last parts (CDK writes long ones as Stack123-main-EventRule), and the one it has in AWS.
   const names = new Map(nodeKeys.map((k) => { const parts = sys.label(k).split('/'); const tails = (parts.at(-1).split('-').map((_, i, all) => all.slice(i).join('')).filter((x) => x.length > 7)); return [k, [...parts.map((_, i) => parts.slice(i).join('')), ...tails, sys.all.get(k).id, ...PHYSICAL.map((n) => sys.all.get(k).p[n]).filter((v) => typeof v === 'string')]]; }));
-  const called = (texts, service) => {
+  // Only a resource of the icon's own service: a table called Orders is no drawing of the queue called Orders.
+  const called = (texts, icon) => {
+    const mine = nodeKeys.filter((k) => pictures(icon, NODES[sys.all.get(k).type]));
     for (const as of [flat, short]) {
-      const said = new Set(texts.map(as).filter(Boolean)), hits = nodeKeys.filter((k) => names.get(k).some((n) => said.has(as(n)))), same = hits.filter((k) => service(NODES[sys.all.get(k).type]));
-      if (same.length || hits.length) return same.length ? same : hits;
+      const said = new Set(texts.flatMap((t) => [t, t.split(/[:,;]/)[0]]).map(as).filter(Boolean)), hits = mine.filter((k) => names.get(k).some((n) => said.has(as(n))));
+      if (hits.length) return hits;
     }
     return [];
   };
-  const own = (icon) => (service) => flat(icon).includes(flat(service.replace(/^(Amazon|AWS) /, '')));
   for (const n of nodes) {
     const { from } = n;
     for (const name of from) if (!any.has(name)) problems.push(`"${n.shown}" is from ${name}, which is not in the templates`);
     if (from.length) tied.set(n, new Set(from.flatMap((name) => any.get(name) || [])));
     else if (n.labels.length) {
-      const hits = called(n.labels.map((l) => l.text), own(n.it.a.name ?? ''));
+      const hits = called(n.labels.map((l) => l.text), n.it.a.name ?? '');
       if (hits.length) tied.set(n, new Set(hits));
       else if (/^Arch_/.test(n.it.a.name)) loose.push(n);
     }
   }
-  // A line drawn from a layout file says which two it joins, also where it ends at neither's icon.
-  const byName = new Map();
-  const end = (name) => { if (!byName.has(name)) { const hits = called([name], () => false); byName.set(name, hits.length ? { shown: name, labels: [], from: [] } : null); if (hits.length) tied.set(byName.get(name), new Set(hits)); } return byName.get(name) ?? undefined; };
-  const edges = lines.map((e) => { const [a, b] = (e.it.a.from ?? '').split(' -> '); return b ? { ...e, from: tied.has(e.from) ? e.from : end(a) ?? e.from, to: tied.has(e.to) ? e.to : end(b) ?? e.to } : e; });
+  // The title of a box stands for the icon in its corner, and the name on an outline for the nearest icon of its service.
+  const titled = doc.items.filter((i) => i.tag === 'text' && /^(group|tagged)( part)?$/.test(i.a.class));
+  for (const t of titled) {
+    const [x, y] = [+t.a.x, +t.a.y], near = icons.filter((n) => !tied.has(n) && (t.a.class !== 'tagged' ? n.s === 32 && n.x + 40 === x && y > n.y && y < n.y + 40 : true)).toSorted((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    for (const n of near) { const hits = called([t.text], n.it.a.name); if (hits.length) { tied.set(n, new Set(hits)); break; } }
+  }
+  // A VPC drawn from tiers names a service between its zones and ties the name to an icon in each, with a line from="Orders in Zone 1"; its other
+  // lines run between those names.
+  const tiers = /\btiers\b/.test(doc.root.class), railed = new Map();
+  if (tiers) for (const e of lines.filter((l) => /\btie\b/.test(l.it.a.class))) {
+    const name = e.it.a.from.replace(/ in [^>]*$/, ''), icon = e.from ?? e.to, hits = icon ? called([name], icon.it.a.name) : [];
+    if (hits.length) { tied.set(icon, new Set(hits)); railed.set(name, icon); }
+  }
+  const edges = tiers ? lines.map((e) => { const [a, b] = (e.it.a.from ?? '').split(' -> '); return { ...e, from: railed.get(a) ?? e.from, to: railed.get(b) ?? e.to }; }) : lines;
+  for (const n of [...loose]) if (tied.has(n)) loose.splice(loose.indexOf(n), 1);
   const taken = new Set([...tied.values()].flatMap((s) => [...s]));
   for (const n of loose) { // no `from`: a service with one resource left can only be that one
     const service = n.labels[0].text, all = byService.get(service) || [], left = all.filter((k) => !taken.has(k));
     if (left.length === 1 && loose.filter((o) => o.labels[0].text === service).length === 1) { tied.set(n, new Set(left)); taken.add(left[0]); }
+    else if (!Object.values(NODES).includes(service)) notes.push(`"${n.shown}" matches no resource of its service in the templates; if it stands for one, name it with from`);
     else if (all.length) notes.push(`"${n.shown}" has no from="…", so it is compared with nothing; the templates have ${all.map(sys.label).join(', ')}`);
     else if (Object.values(NODES).includes(service)) problems.push(`"${n.shown}" is drawn and the templates have no ${service}`);
   }
-  // Written in the picture without an icon of its own, as in a table or a note, is shown or left out on purpose: the reader knows of it.
-  const written = doc.items.filter((i) => i.tag === 'text').map((i) => i.text.split(/[\s,;:()]+/).map(flat).filter(Boolean)), runs = new Set(written.flatMap((w) => w.flatMap((_, i) => w.slice(i, i + 6).map((_x, j) => w.slice(i, i + j + 1).join('')))));
-  const told = (keys) => keys.some((k) => names.get(k).some((n) => flat(n).length > 3 && runs.has(flat(n))));
-  for (const [name, keys] of byLabel) if (!keys.some((k) => taken.has(k)) && !told(keys) && !leftOut.includes(name)) problems.push(`${name} (${NODES[sys.all.get(keys[0]).type]}) is in the templates, not in the diagram and not in its "left out" comment`);
+  // Named without an icon of its own: in the table under numbered steps, or in a note of what is not drawn.
+  const wordsOf = (t) => t.split(/[\s,;:()]+/).map(flat).filter(Boolean), runs = (texts) => new Set(texts.map(wordsOf).flatMap((w) => w.flatMap((_, i) => w.slice(i, i + 6).map((_x, j) => w.slice(i, i + j + 1).join('')))));
+  const inTable = runs(doc.items.filter((i) => i.tag === 'text' && i.a.class === 'cell').map((i) => i.text)), unshown = runs(comments.map((c) => c.match(/^not drawn:([\s\S]*)$/i)?.[1] ?? ''));
+  const within = (set) => (keys) => keys.some((k) => names.get(k).some((n) => flat(n).length > 3 && set.has(flat(n)))), listed = within(inTable), omitted = within(unshown);
+  for (const [name, keys] of byLabel) if (!keys.some((k) => taken.has(k)) && !listed(keys) && !omitted(keys) && !leftOut.includes(name)) problems.push(`${name} (${NODES[sys.all.get(keys[0]).type]}) is in the templates, not in the diagram and not in its "left out" comment`);
   for (const name of leftOut) if (!name.split('->').every((x) => any.has(x.trim()))) notes.push(`"left out" names ${name}, which is not in the templates`);
 
   const drawn = edges.filter((e) => tied.has(e.from) && tied.has(e.to) && e.from !== e.to);
@@ -89,8 +107,8 @@ export function againstTemplates(file, inputs) {
     const [a, b] = [tied.get(e.from), tied.get(e.to)];
     if (![...a].some((x) => [...b].some((y) => sys.joined(x, y)))) notes.push(`"${e.from.shown}" to "${e.to.shown}" is drawn and not declared; the code should show it`);
   }
-  const wanted = [...byLabel].filter(([name]) => !leftOut.includes(name));
-  return { problems: [...new Set(problems)], notes: [...new Set(notes)], nodes: { expected: wanted.length, found: wanted.filter(([, keys]) => keys.some((k) => taken.has(k)) || told(keys)).length }, edges: { expected, found } };
+  const wanted = [...byLabel].filter(([name, keys]) => !leftOut.includes(name) && (keys.some((k) => taken.has(k)) || !omitted(keys)));
+  return { problems: [...new Set(problems)], notes: [...new Set(notes)], nodes: { expected: wanted.length, found: wanted.filter(([, keys]) => keys.some((k) => taken.has(k)) || listed(keys)).length }, edges: { expected, found } };
 }
 
 /** What changed between two versions of a source. A node is the same one while it keeps its `from`, or else its icon and label. */

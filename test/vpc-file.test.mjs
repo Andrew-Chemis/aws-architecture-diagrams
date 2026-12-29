@@ -22,7 +22,8 @@ function vpc(seed) {
     o.tiers > 2 && (!o.two || o.past) ? 'svc -> db request "TCP :5432"' : '', o.tiers > 2 && o.two ? 'work -> db request "TCP :5432"' : '',
     o.nat && o.tiers > 1 ? 'svc -> nat out' : '',
   ].join('\n');
-  return { o, text };
+  // A line runs to a gateway only where the service is in its zone too.
+  return { o, text: o.nat === '@2' && /svc fargate .*\n  @1 "Primary"/.test(text) ? text.replace('svc -> nat out', '') : text };
 }
 const runs = Array.from({ length: 150 }, (_, seed) => {
   const { o, text } = vpc(seed), { doc, errors } = read(text), traffic = seed % 2 === 1;
@@ -82,4 +83,10 @@ test('the example in the reference is a file the reader takes, with an icon for 
   const { doc, errors } = read(fs.readFileSync(new URL('../skills/aws-architecture-diagram/reference/vpc.md', import.meta.url), 'utf8').match(/```\n(title[\s\S]*?)```/)[1]);
   assert.deepEqual(errors, []);
   assert.ok(pictured(doc).every((i) => i.icon));
+});
+
+test('a line to a NAT gateway in a zone the service is not in is refused, not dropped', () => {
+  const file = (nat) => `vpc "VPC"\ntier public "Public" {\n  nat nat "NAT" ${nat}\n  lb alb "ALB"\n}\ntier private "App" {\n  svc fargate "Orders"\n  @1 "Task"\n}\nsvc -> nat`;
+  assert.match(read(file('@2')).errors.join(), /line 10: "svc" and "nat" are in different zones/);
+  assert.deepEqual(read(file('@1-2')).errors, []);
 });

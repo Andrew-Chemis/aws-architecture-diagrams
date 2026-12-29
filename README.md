@@ -148,7 +148,8 @@ node skills/aws-architecture-diagram/scripts/compare.mjs docs/architecture.src.s
 
 `compare.mjs` ties an icon to the resource it is named after: "Create order" is `CreateOrderFunction`. Where the picture uses
 another name, add `from:OrdersTable` to that line of the layout file (`from="Orders, OrdersReplica"` in a source written by hand), using the
-names the inventory prints. What a diagram leaves out on purpose is named in a `note`, or in a comment: `# left out: AuditLog, Worker -> Metrics`
+names the inventory prints. The icon must be the resource's own service. What a diagram leaves out on purpose is named in a `note` that starts
+with "Not drawn:", or in a comment: `# left out: AuditLog, Worker -> Metrics`
 in a layout file, `<!-- left out: … -->` in a source. In a drawing of numbered steps it checks the services and not the connections.
 
 ## Develop
