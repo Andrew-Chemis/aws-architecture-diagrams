@@ -348,14 +348,16 @@ const frame = (b) => [{ ...b, x1: b.x0 }, { ...b, x0: b.x1 }, { ...b, y1: b.y0 }
 const iconBox = (n) => ({ x0: n.cx - 24, y0: n.cy - 24, x1: n.cx + 24, y1: n.cy + 24 });
 const textBox = (n) => (n.beside ? { x0: n.cx + n.nameX, y0: n.cy - 6, x1: n.cx + n.nameX + n.textW, y1: n.cy + 10 + LINE * (n.lines.length - 1) } : { x0: n.cx - n.textW / 2, y0: n.cy + 28, x1: n.cx + n.textW / 2, y1: n.cy + 44 + LINE * (n.lines.length - 1) });
 const cornered = (b) => (b.type === 'card' ? b.icon : GROUPS[b.kind][0]) && !b.over;
-/** Where a box's title goes: top left, or top right or bottom left where a card or a line is in the way. */
+/** Where a box's title goes: top left, or elsewhere along the top, or bottom left, where a card or a line is in the way. */
 function titleBox(b, lines = []) {
   if (b.title && !lines.length) return b.title;
   const { x0, y0, x1, y1 } = b.rect;
   if (b.aisle) { const h = b.lines.length > 1 ? 16 : 12; return (b.title = b.lines.length ? { x0: b.axisX - b.tagW / 2, y0: y1 - h, x1: b.axisX + b.tagW / 2, y1: y1 + h, side: 'middle' } : { x0, y0, x1: x0, y1: y0, side: 'start' }); }
   if (b.out) return (b.title = { x0: b.axisX - b.titleW / 2, y0, x1: b.axisX + b.titleW / 2, y1: y0 + 32, side: 'middle' });
   if (b.head <= PAD) return (b.title = { x0, y0, x1: x0, y1: y0, side: 'start' });
-  const w = b.titleW + 20 + (b.type === 'group' && GROUPS[b.kind][0] ? 32 : 0), h = b.head - 8, spots = [{ x0, y0, x1: x0 + (b.type === 'card' && b.icon ? w + 32 : w), y1: y0 + h, side: 'start' }, { x0: x1 - w, y0, x1, y1: y0 + h, side: 'end' }, { x0, y0: y1 - h, x1: x0 + w, y1, side: 'start', low: true }];
+  const w = b.titleW + 20 + (b.type === 'group' && GROUPS[b.kind][0] ? 32 : 0), h = b.head - 8, spots = [{ x0, y0, x1: x0 + (b.type === 'card' && b.icon ? w + 32 : w), y1: y0 + h, side: 'start' }, { x0: x1 - w, y0, x1, y1: y0 + h, side: 'end' },
+    // Along the top, clear of a line that comes in at each corner; at the bottom only when the whole top is taken.
+    ...Array.from({ length: Math.max(0, Math.floor((x1 - x0 - w) / 16)) }, (_, k) => ({ x0: x0 + 16 * k, y0, x1: x0 + 16 * k + w, y1: y0 + h, side: 'start' })), { x0, y0: y1 - h, x1: x0 + w, y1, side: 'start', low: true }];
   // A corner icon stays in its corner: lines keep off it, and only a card that covers it moves it.
   if (cornered(b) && !(b.cards || []).some((c) => meets(spots[0], c))) return (b.title = spots[0]);
   const free = spots.find((s) => ![...(b.cards || []), ...lines].some((c) => meets(s, c)));
