@@ -72,7 +72,7 @@ test('the name of the internet gateway stands beside its icon, outside the zones
 
 test('each service that takes requests from outside has its own line from the gateway', () => each(({ src, o }) => {
   if (o.second) assert.match(src, /from="Internet gateway -&gt; api-alb"/);
-  assert.equal((src.split('How traffic goes')[0].match(/from="Internet -&gt; Internet gateway"/g) ?? []).length, o.inbound ? 1 : 0);
+  assert.equal((src.match(/from="Internet -&gt; Internet gateway" d="M\d+ \d+ V/g) ?? []).length, o.inbound ? 1 : 0); // a traffic row has one along the page too
 }));
 
 test('traffic between neighbours is one straight line, and what goes out turns once each way', () => each(({ src, doc, o }) => {
