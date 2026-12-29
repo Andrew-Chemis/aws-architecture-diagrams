@@ -2,6 +2,7 @@
 // name of each service once, tied to its icon in each zone. The format is in reference/vpc.md.
 import { wide } from './layout.mjs';
 import { COLORS, esc, INK, MUTED, page, tokens, up, wrap } from './text.mjs';
+import { rows as trafficRows } from './traffic.mjs';
 
 const BOLD = 13, RAIL = 14, SUB = 12, RED = '#C7162B', TEAL = '#007F80', VPC = '#8C4FFF';
 const LOOK = { public: ['#F2F6E8', '#56740D', 'Public-subnet_32'], private: ['#E6F6F7', TEAL, 'Private-subnet_32'] };
@@ -29,7 +30,8 @@ export function read(text) {
       tier.services.push(service);
       return;
     }
-    if (a === 'title' || a === 'subtitle') doc[a] = strings[0] ?? '';
+    if (a === 'way') fail('leave this out; --traffic works out the ways of a file with tiers');
+    else if (a === 'title' || a === 'subtitle') doc[a] = strings[0] ?? '';
     else if (a === 'note') doc.notes.push(strings[0] ?? '');
     else if (a === 'vpc') doc.vpc = strings;
     else if (a === 'zones') { if (strings.length !== 2) fail('two zones; for one, or for three, use columns and rows as in SKILL.md'); else doc.zones = strings; }
@@ -192,26 +194,9 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
   let bottom = aws.y1, right = aws.x1;
   const all = traffic ? ways(doc) : [];
   if (all.length) {
-    text(M, bottom + 40, 'How traffic goes', { size: 15, bold: true });
-    let cy = bottom + 88;
-    const drawn = all.map((way) => way.map(({ node: n, by }) => {
-      const said = n === GATE ? ['Internet gateway'] : n.kind === 'service' ? [n.lines[0], ...n.rest.filter((l) => l.startsWith('sg:'))] : [n.name];
-      return { n, by, said, w: up(Math.max(24, ...said.map((l, k) => wide(l.replace(/^sg:/, ''), k ? 11 : BOLD, !k) / 2)), 4) };
-    }));
-    // The rows share their columns, which spread over the width of the map, but never so close that a line has no room for its label.
-    const cols = Array.from({ length: Math.max(0, ...drawn.map((way) => way.length)) }, (_, k) => drawn.map((way) => way[k]).filter(Boolean)), w = cols.map((c) => Math.max(...c.map((o) => o.w)));
-    const least = cols.slice(1).map((c, k) => up(Math.max(w[k] + w[k + 1] + 16, ...c.map((o) => 72 + wide(o.by.label, 11))), 4));
-    const spare = cols.length < 2 ? 0 : Math.max(0, Math.min(72, Math.floor((aws.x1 - M - w[0] - w.at(-1) - least.reduce((x, v) => x + v, 0)) / least.length / 4) * 4));
-    const at = least.reduce((xs, v) => [...xs, xs.at(-1) + v + spare], [M + (w[0] ?? 0)]);
-    for (const way of drawn) {
-      way.forEach(({ n, by, said }, k) => {
-        const x = at[k];
-        if (k) { line(`M${at[k - 1] + 28} ${cy} H${x - 28}`, by.style, `${way[k - 1].said[0]} -> ${said[0]}`); label((at[k - 1] + x) / 2, cy - 8, by.label, by.style, 'over'); }
-        icon(iconOf(n), x - 24, cy - 24, 48);
-        said.forEach((l, j) => text(x, cy + 40 + 16 * j, l.replace(/^sg:/, ''), { cls: j ? 'sub guard' : 'name' }));
-      });
-      right = Math.max(right, at[way.length - 1] + w[way.length - 1]); bottom = cy + 60; cy += 104;
-    }
+    const said = (n) => (n === GATE ? ['Internet gateway'] : n.kind === 'service' ? [n.lines[0], ...n.rest.filter((l) => l.startsWith('sg:'))] : [n.name]);
+    const under = trafficRows(all.map((way) => way.map(({ node: n, by }) => ({ icon: iconOf(n), said: said(n), by: by && { cls: `f${doc.flows.indexOf(by.style)}`, color: by.style.color, label: by.label } }))), { right, bottom });
+    out.push(...under.out); ({ right, bottom } = under);
   }
   if (rows.some(({ s }) => s.rest.some((l) => l.startsWith('sg:')))) notes.unshift('Red names are security groups.');
   return page({ ...doc, notes }, { right, bottom, out: [...out, ...over], says: doc.lines.map((l) => `${goes(l)}${l.label ? ` (${l.label})` : ''}`).join('; '),

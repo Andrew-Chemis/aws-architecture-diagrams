@@ -129,3 +129,23 @@ test('a group keeps its name at its top, and the lines straight, when they come 
   for (const [, d] of src.matchAll(/class="edge[^>]* from="[^"]*" d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);
   assert.ok(+name[1] - +box[1] < 32, `${name[1] - box[1]}px under the top`);
 });
+
+const NET = 'internet users "Internet" @0,1\nv vpc "VPC" {\n  lb lambda "Balancer" @1,1\n  svc card "Service" @2,1 {\n    task s3 "Task" @2,1\n  }\n  db dynamodb "Orders" @3,1\n}\ninternet -> lb "HTTPS :443"\nlb -> svc "HTTP :8080"\nsvc -> db "TCP :5432"\n';
+
+test('a way is drawn as a row under the map, with the labels of the lines it follows', () => {
+  const { stderr, src } = draw(`${NET}way internet lb svc db`);
+  assert.equal(stderr, '');
+  assert.match(src, />How traffic goes</);
+  for (const label of ['HTTPS :443', 'HTTP :8080', 'TCP :5432']) assert.equal(src.split(`>${label}<`).length - 1, 2, label);
+  const row = [...src.split('How traffic goes')[1].matchAll(/<aws-icon [^>]* y="(\d+)"/g)].map((m) => m[1]);
+  assert.deepEqual([row.length, new Set(row).size], [4, 1]);
+});
+
+test('a way says nothing the map does not', () => {
+  assert.match(draw(`${NET}way internet svc`).stderr, /no line goes from "internet" to "svc"/);
+  assert.match(draw(`${NET}way db svc`).stderr, /no line goes from "db" to "svc"/);
+  assert.match(draw(`${NET}way internet nobody`).stderr, /nothing is called "nobody"/);
+  assert.match(draw(`${NET}way internet`).stderr, /two stops or more/);
+});
+
+test('--traffic on a map without a way asks for one instead of leaving the traffic out', () => assert.match(draw(NET, '--traffic').stderr, /way internet alb service db/));

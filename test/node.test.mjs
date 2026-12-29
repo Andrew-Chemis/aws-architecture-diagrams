@@ -25,6 +25,8 @@ test('node.sh finds a Node the PATH does not have, and skips one that is too old
     const run = spawnSync('/bin/sh', [script, 'inventory.mjs', 'cdk.out'], { encoding: 'utf8', env: { HOME: home, PATH: bin } });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /^ran .*inventory\.mjs cdk\.out$/m);
+    const whole = spawnSync('/bin/sh', [script, path.join(path.dirname(script), 'inventory.mjs'), 'cdk.out'], { encoding: 'utf8', env: { HOME: home, PATH: bin } });
+    assert.equal(whole.stdout, run.stdout, 'a full path to the script works too');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

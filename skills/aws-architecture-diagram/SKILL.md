@@ -72,6 +72,8 @@ ship -> table request "PutItem"
 - **Line:** `a -> b flow "label" "second line"`, `<->` for both ways. Either end may be a box or card. It points away from the caller, and from a
   queue, stream or bus to what it starts.
 - **Flow:** `flow id colour dashed "Legend text"`. Colours: `blue`, `purple`, `green`, `grey`, `ink`.
+- **Way:** `way internet alb service db` adds a row of icons under the map with the way a request takes, along lines the map has. One for each
+  kind of traffic, only when the person asks for the traffic flow.
 - `#` starts a comment. An id is one word. Labels: up to 24 characters a line.
 
 ## Placing
@@ -81,8 +83,8 @@ Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits 
 - Time runs left to right. People and outside systems: column 0, outside `cloud`. The main path is one straight row.
 - Put what a line joins in one row or column with nothing between, so the line is straight.
 - A deploy pipeline is its own row above what it deploys. What a stage writes to goes in the row under it, in its column.
-- **A VPC with two zones and things that run in both:** its own kind of file. Read `reference/vpc.md`. With `--traffic` it also shows the way
-  requests take, for when the person asks for the traffic flow.
+- **A VPC with two zones and things that run in both:** its own kind of file. Read `reference/vpc.md`. There,
+  `--traffic` in place of `way` lines.
 - A VPC with three zones, or beside other parts of a system: the zones side by side, a row for each tier, an icon in each zone, an empty
   `group` across them (`svc group "Fargate service" "sg:ServiceGroup" @1-3,3`) and lines from outline to outline (`svc -> db`).
 - Unless the source names the writer or reader endpoint, do not say which one a service uses.

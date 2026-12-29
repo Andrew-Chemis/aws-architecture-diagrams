@@ -2,7 +2,7 @@
 # Runs Node when it is installed but not on the PATH, which is common in a shell a version manager never set up:
 #   sh node.sh inventory.mjs cdk.out
 # It looks only where version managers and installers put Node, so it answers at once instead of searching the disk.
-script="$(dirname "$0")/$1"
+script="$(dirname "$0")/${1##*/}"
 [ -f "$script" ] || { echo "usage: sh node.sh <script beside this file> [arguments]" >&2; exit 2; }
 shift
 for node in "$(command -v node)" \

@@ -9,6 +9,7 @@ import { wide, ZONE_GAP } from './layout.mjs';
 import { meets, placeLabels, route } from './route.mjs';
 import { COLORS, esc, INK, MUTED, page, tokens as words, up } from './text.mjs';
 import * as journey from './journey.mjs';
+import { rows as trafficRows } from './traffic.mjs';
 import * as vpc from './vpc.mjs';
 
 // kind: [icon, border, dash, fill]
@@ -27,7 +28,7 @@ const OUTLINES = { '#ED7100': '#C45500', '#8C4FFF': MUTED, '#C925D1': '#B01CB8' 
 const RED = '#C7162B';
 
 export function read(text) {
-  const doc = { title: '', subtitle: '', notes: [], flows: [], items: new Map(), edges: [] }, open = [], errors = [];
+  const doc = { title: '', subtitle: '', notes: [], flows: [], items: new Map(), edges: [], ways: [] }, open = [], errors = [];
   text.split('\n').forEach((line, i) => {
     const fail = (m) => errors.push(`line ${i + 1}: ${m}`);
     const { strings, bare, first } = words(line);
@@ -36,6 +37,7 @@ export function read(text) {
     if (a === '}') { if (!open.pop()) fail('a } with nothing open'); return; }
     if (a === 'title' || a === 'subtitle') { doc[a] = strings[0] ?? line.trim().slice(a.length + 1); return; }
     if (a === 'note') { doc.notes.push(strings[0] ?? line.trim().slice(5)); return; }
+    if (a === 'way' && !strings.length) { doc.ways.push({ ids: bare.slice(1).filter((w) => w !== '->'), line: i + 1 }); return; }
     if (a === 'flow') {
       const color = bare.slice(2).find((w) => COLORS[w]) ?? 'ink';
       doc.flows.push({ id: b, name: strings[0] ?? b, color: COLORS[color], dash: bare.includes('dashed') ? '6 4' : bare.includes('dotted') ? '2 4' : null });
@@ -100,6 +102,7 @@ export function read(text) {
     for (const e of doc.edges.filter((q) => q.from === gate.id)) if (doc.edges.some((q) => q.to === gate.id && String(q.lines) === String(e.lines))) e.lines = [];
     for (const z of zones) { z.out = v; z.cells = { ...z.cells, r1: gate.cells.r1 }; }
   }
+  for (const w of doc.ways) w.stops = follow(w, doc, errors);
   trim(doc, leaves);
   // Between a list and the bus under it, the words say which way an event goes, not only the arrow.
   for (const e of doc.edges) {
@@ -110,6 +113,28 @@ export function read(text) {
     if (a.cells.c1 <= b.cells.c2 && b.cells.c1 <= a.cells.c2 && a.cells.r1 <= b.cells.r2 && b.cells.r1 <= a.cells.r2) errors.push(`"${a.id}" and "${b.id}" share a place`);
   }));
   return { doc, errors };
+}
+
+/** The stops of a way, each with the line of the map that leads to it: a way says nothing that the map does not. */
+function follow({ ids, line }, doc, errors) {
+  const all = [...doc.items.values()], covers = (g, i) => isIn(i, g) || (g.over && i !== g && i.cells && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2 && g.cells.r1 <= i.cells.r1 && g.cells.r2 >= i.cells.r2);
+  const same = (p, q) => covers(p, q) || covers(q, p), stops = [];
+  if (ids.length < 2) errors.push(`line ${line}: a way is two stops or more: way internet alb service db`);
+  for (const id of ids) {
+    const item = doc.items.get(id), before = stops.at(-1)?.item;
+    if (!item) { errors.push(`line ${line}: nothing is called "${id}"`); return []; }
+    const inside = item.icon || !(['card', 'group', 'list'].includes(item.kind) || item.over) ? [] : all.filter((i) => i !== item && i.icon && (i.type === 'row' ? i.parent === item : covers(item, i)));
+    const icon = item.icon ? item : inside[0];
+    // A security group's outline: the name of what is in it, when that is the same in each zone, and the group in red.
+    const shared = item.kind === 'sg' && inside.every((i) => i.lines[0] === icon.lines[0]) && icon?.lines[0];
+    const said = shared ? [shared, `sg:${item.lines[0] ?? id}`] : [item.lines[0] ?? id, ...item.lines.slice(1).filter((l) => l.startsWith('sg:'))];
+    if (!icon) errors.push(`line ${line}: "${id}" has no icon to show; name the service in it`);
+    const joins = (p, q) => doc.edges.find((e) => { const [f, t] = [doc.items.get(e.from), doc.items.get(e.to)]; return f && t && ((p(f, before) && p(t, item)) || (q && e.both && p(t, before) && p(f, item))); });
+    const by = before && (joins((x, y) => x === y, true) ?? joins(same, true));
+    if (before && !by) errors.push(`line ${line}: no line goes from "${before.id}" to "${id}"; a way follows the lines of the map`);
+    stops.push({ item, icon, said, by: by && { edge: by, label: by.lines.join(' ') } });
+  }
+  return stops;
 }
 
 /** Zones side by side are drawn equally wide, so a column with nothing in it, there to make one as wide as the other, is not needed and would push what is in it off centre. */
@@ -535,8 +560,13 @@ export function svg(doc, laid, iconOf, mainColor) {
     const y = n.icon ? n.cy + 40 : n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
     n.lines.forEach((l, k) => text(k ? 'sub' : 'name', n.cx, y + LINE * k + (k && n.icon ? 1 : 0), l));
   }
+  let { right, bottom } = laid;
+  if (doc.ways.length) {
+    const under = trafficRows(doc.ways.map((w) => w.stops.map(({ icon, said, by }) => ({ icon: iconOf(icon), said, by: by && { cls: `f${doc.flows.indexOf(by.edge.style)}`, color: by.edge.style.color, label: by.label } }))), { right, bottom });
+    out.push(...under.out); ({ right, bottom } = under);
+  }
   const red = boxes.some((b) => b.aisle && b.lines.some((l) => l.startsWith('sg:'))) ? ['Red names are security groups.'] : [];
-  return page({ ...doc, notes: [...red, ...doc.notes] }, { right: laid.right, bottom: laid.bottom, out,
+  return page({ ...doc, notes: [...red, ...doc.notes] }, { right, bottom, out,
     says: drawn.map((e) => `${e.a.lines[0] ?? e.from} to ${e.b.lines[0] ?? e.to}${e.lines.length ? ` (${e.lines.join(' ')})` : ''}`).join('; '),
     lines: doc.flows.map((f, i) => ({ cls: `f${i}`, color: f.color, dash: f.dash, name: drawn.some((e) => e.style.id === f.id) ? f.name : '' })) });
 }
@@ -575,7 +605,7 @@ async function main(args) {
   };
   // The colour of a service's own tile, for the border of its card.
   const mainColor = (name) => fs.readFileSync(index[name], 'utf8').match(/fill="(#[\dA-Fa-f]{6})"/)?.[1].toUpperCase().replace('#FFFFFF', INK) ?? INK;
-  if (args.includes('--traffic') && kind !== vpc) console.log('--traffic is for a VPC file with tiers (reference/vpc.md); this one is drawn without it.');
+  if (args.includes('--traffic') && kind !== vpc && !doc.ways?.length) die(`${input}: say which way requests go, a line for each, and run it again:\nway internet alb service db`);
   if (kind) { fs.writeFileSync(`${base}.src.svg`, kind.svg(doc, iconOf, mainColor, { traffic: args.includes('--traffic') })); return finish(); }
   const laid = lay(doc);
   if (laid.lost.length) die(`${input}: no way through for\n- ${laid.lost.map((e) => `line ${e.line}: ${e.from} to ${e.to}`).join('\n- ')}\nMove one end, or leave an empty column or row beside it.`);
