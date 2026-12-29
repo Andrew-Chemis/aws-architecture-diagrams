@@ -14,7 +14,7 @@ import { saysService, serviceOf } from '../skills/aws-architecture-diagram/scrip
 const skill = new URL('../skills/aws-architecture-diagram/', import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-draw-')), icons = path.join(tmp, 'icons');
 fs.mkdirSync(icons);
-for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48', 'Arch_Elastic-Load-Balancing_48', 'Res_Users_48_Light', 'Res_Amazon-VPC_NAT-Gateway_48', 'Res_Amazon-VPC_Internet-Gateway_48',
+for (const name of ['Arch_AWS-Lambda_48', 'Arch_Amazon-DynamoDB_48', 'Arch_Amazon-API-Gateway_48', 'Arch_Amazon-EventBridge_48', 'Arch_Elastic-Load-Balancing_48', 'Arch_Amazon-Virtual-Private-Cloud_48', 'Arch_Amazon-VPC-Lattice_48', 'Res_Amazon-VPC_Elastic-Network-Interface_48', 'Res_AWS-Network-Firewall_Endpoints_48', 'Res_Users_48_Light', 'Res_Amazon-VPC_NAT-Gateway_48', 'Res_Amazon-VPC_Internet-Gateway_48',
   'AWS-Cloud-logo_32', 'AWS-Cloud-logo_32_Dark', 'Res_Users_48_Dark', 'Virtual-private-cloud-VPC_32', 'Public-subnet_32', 'Private-subnet_32'])
   fs.writeFileSync(path.join(icons, `${name}.svg`), standIn());
 
@@ -51,6 +51,22 @@ test('the example in reference/zones.md draws with no fault, and zones side by s
   const beside = (more) => draw(`vpc vpc "VPC" {\n  z1 az "Zone 1" {\n    a lambda "A" @1,2\n  }\n  z2 az "Zone 2" {\n    b lambda "B" @2,2\n  }\n}\n${more}`).stdout;
   assert.match(beside('c lambda "C" @1,1\nc -> a'), /side by side.*reference\/zones\.md/);
   assert.doesNotMatch(beside('a -> b'), /side by side/);
+});
+
+test('a word for a box, as the icon of a card, never becomes another service with the word in its name', () => {
+  const { stderr, src } = draw('a card:vpc "Spokes" @1,1');
+  assert.equal(stderr, '');
+  assert.ok(src.includes('<aws-icon name="Arch_Amazon-Virtual-Private-Cloud_48"'));
+  for (const word of ['public', 'private', 'cloud', 'region', 'account', 'group']) assert.match(draw(`a card:${word} "Spokes" @1,1`).stderr, /is a box, not a service/, word);
+});
+
+test('what exists once in each zone has an icon and a line in each, and a path back starts at the icon', () => {
+  const zone = (k) => `  z${k} az "Zone ${k}" {\n    s${k} private "Attachment subnet ${k}" {\n      e${k} eni "Interface" @2,${k}\n    }\n    f${k} private "Firewall subnet ${k}" {\n      p${k} firewall-endpoint "Endpoint" @3,${k}\n    }\n  }\n`;
+  const { stderr, stdout, src } = draw(`tgw lambda "Gateway" @1,1-2\nvpc vpc "VPC" {\n${zone(1)}${zone(2)}}\n${[1, 2].map((k) => `tgw -> e${k} 1\ne${k} -> p${k} 2 "0.0.0.0/0"\np${k} -> tgw 3 "0.0.0.0/0"`).join('\n')}`);
+  assert.equal(stderr, '');
+  assert.doesNotMatch(stdout, /tight|crosses/);
+  const ends = Object.fromEntries([...src.matchAll(/from="(\w+ -&gt; \w+)" d="([^"]+)"/g)].map((m) => [m[1].replace('&gt;', '>'), m[2]]));
+  for (const k of [1, 2]) for (const e of [`tgw -> e${k}`, `e${k} -> p${k}`]) assert.match(ends[e], /^M\d+ \d+ H\d+$/, e);
 });
 
 test('a card across two zones covers their borders, and the zones keep their titles', () => {

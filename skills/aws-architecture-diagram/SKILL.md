@@ -31,9 +31,8 @@ For an engineer new to this system:
 - What a service contains, when that explains it: every pipeline stage from the source on, target groups, task sets, queues with their dead letters.
 - A VPC's zones, its subnets (each once) with address ranges, and the NAT gateway that calls leave through.
 - What each line carries: event, path, verb, port. One flow per kind of traffic, each in its own colour, deploying apart from requests.
-- Every call that matters is a line, not words under a name: one function using two tables is two lines. A line ends at what it acts on (traffic
-  shifting: the load balancer), and what applies to every source starts at the box round them.
-- Leave out roles, policies, log groups, route tables and helpers, and say so in a `note`. What is optional or not in the stack says so in its line.
+- Every call that matters is a line, not words under a name: one function using two tables is two lines. A line starts at what makes the call and ends at what it acts on, and what applies to every source starts at the box round them.
+- Leave out roles, policies, log groups, route tables and helpers, and say so in a `note`, also of failure paths. What is optional or not in the stack says so in its line.
 - Too much for one picture: an overview, and a file for each part.
 - For an overview or a slide: 6 to 9 services, one line under each, one or two flows.
 
@@ -67,21 +66,21 @@ ship -> table request 5 "PutItem"
   `step-functions`), or `user`, `users`, `client` (also a script), `internet`, `github`, `alb`, `nlb`, `nat`, `igw`, `endpoint`, `rule`.
 - **Card:** `id card "Name" "line" @c,r` is a plain box; `card:icon` has a service's icon. It may cover several places (`@2-4,5`).
 - **List:** `id list "orders" "what it does" @c,r {`, then its services without places, one a line, and `}`: a card with an icon, a name and one
-  line on each row. Lines go to the list (`orders -> pricing sync "price"`).
+  line on each row. Lines go to the list, or to the row that does it (`orders -> pricing sync "price"`).
 - **Box around things:** end the line with `{`, and close with `}`. `cloud`, `account`, `region`, `vpc`, `az`, `public`, `private`
   (subnets), `sg`, `asg`, `datacenter`, `group` (a stack or a part), and `card` or `card:icon` (a pipeline with its stages, an ECS service
   with its tasks). A box fits what is in it; give it `@1-3,4-5` to make it larger, or when it is empty (then without braces).
 - **Line:** `a -> b flow "label" "second line"`, `<->` for one exchange, never for two steps. Either end may be a box or card. It points away from the caller, and from a
-  queue, stream or bus to what it starts. `a -> b flow 1 "label"` numbers it: number the main path in the order it runs, and a second path
+  queue, stream or bus to what it starts. `a -> b flow 1 "label"` numbers it: number the main path in the order it runs, to its end, and a second path
   A, B, C. Say in a `note` what each follows.
 - **Flow:** `flow id colour dashed "Legend text"`. Colours: `blue`, `green`, `grey`, `ink`, and `purple` where there is no VPC or pipeline.
 - **Way:** `way internet alb service db` adds a row of icons under the map with the way a request takes, along lines the map has. One for each
   kind of traffic, only when the person asks for the traffic flow.
-- `#` starts a comment. An id is one word. Labels: up to 24 characters a line.
+- An id is one word. Labels: up to 24 characters a line.
 
 ## Placing
 
-Columns and rows are cells as wide as what is in them. A page holds 4 columns of services (more, and the words get too small), so grow
+Columns and rows are cells as wide as what is in them. A page holds 4 columns of services, so grow
 downward. A thing at `@0,5-6` sits midway.
 
 - The main path is one straight column from the top, or one row when it is 4 steps or fewer. People and outside systems start it, outside

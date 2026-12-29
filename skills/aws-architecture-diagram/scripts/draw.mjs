@@ -20,6 +20,7 @@ const GROUPS = {
 };
 const ACTORS = { user: 'Res_User_48_Light', developer: 'Res_User_48_Light', users: 'Res_Users_48_Light', client: 'Res_Client_48_Light', internet: 'Res_Internet_48_Light', git: 'Res_Git-Repository_48_Light', github: 'Res_Git-Repository_48_Light',
   nat: 'Res_Amazon-VPC_NAT-Gateway_48', igw: 'Res_Amazon-VPC_Internet-Gateway_48', endpoint: 'Res_Amazon-VPC_Endpoints_48', alb: 'Res_Elastic-Load-Balancing_Application-Load-Balancer_48', nlb: 'Res_Elastic-Load-Balancing_Network-Load-Balancer_48', rule: 'Res_Amazon-EventBridge_Rule_48',
+  vpc: 'Arch_Amazon-Virtual-Private-Cloud_48', eni: 'Res_Amazon-VPC_Elastic-Network-Interface_48', 'firewall-endpoint': 'Res_AWS-Network-Firewall_Endpoints_48',
   mwaa: 'Arch_Amazon-Managed-Workflows-for-Apache-Airflow_48', airflow: 'Arch_Amazon-Managed-Workflows-for-Apache-Airflow_48' };
 
 // The names of zones and subnets take the colour of their box, darkened where it is too light to read.
@@ -707,6 +708,8 @@ function icons(items, index, aliases) {
   for (const i of items) {
     if (!i.icon) continue;
     const word = i.icon.toLowerCase(), known = index[i.icon] ? i.icon : ACTORS[word];
+    // A search for one of these finds another service with the word in its name.
+    if (!known && GROUPS[word]) { errors.push(`line ${i.line}: "${word}" is a box, not a service; write card with no icon`); continue; }
     const hits = known ? [known] : search(index, unalias(word, aliases)).concat(search(index, word.split(/[-_]/).map((w) => unalias(w, aliases)).join(' ')));
     const name = hits.find((h) => !/_Dark$/.test(h));
     if (name && index[name]) names.set(i, name);

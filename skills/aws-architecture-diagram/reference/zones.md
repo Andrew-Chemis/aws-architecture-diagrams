@@ -1,7 +1,7 @@
 # A VPC with two zones, beside more of the system
 
 Each zone is a wide band, one above the other: public subnets on the left, private on the right. A request then runs straight from left to
-right, and what works in both zones is one card across the two bands, drawn once.
+right. One thing that works in both zones is one card across the two bands; a thing that exists once in each zone is an icon in each.
 
 ```
 users users "Shoppers" @0,4-5
@@ -26,10 +26,10 @@ aws cloud "AWS Cloud" {
     db card:rds "shop-db" "PostgreSQL, Multi-AZ" "db.t4g.medium" @4,4-5
   }
 }
-users -> igw request "HTTPS :443"
-igw -> alb request
-alb -> web request "HTTP :8080"
-web -> db request ":5432"
+users -> igw request 1 "HTTPS :443"
+igw -> alb request 2
+alb -> web request 3 "HTTP :8080"
+web -> db request 4 ":5432"
 app1 -> nat out
 nat -> igw out
 web -> images request "GetObject"
@@ -39,7 +39,11 @@ web -> images request "GetObject"
   the NAT gateways. With one NAT gateway, only its zone has one; say in a `note` that the other zone uses it too.
 - **Columns:** internet gateway, public, what is between (target groups as cards in the two middle rows, each with its own line, or nothing), private, data. Give both zones the same columns.
 - **Across both zones** (`@2,4-5`): the load balancer, a service whose tasks run in either zone, a database cluster. They stand in the `vpc`, not in a zone.
-  What the source puts in one zone stands in that zone.
-- **Outbound** starts at the subnet, not at the service, and goes back to the left along the outer rows.
+- **One in each zone:** what has its own address or endpoint there, and what the source puts in a zone: NAT gateways, firewall endpoints
+  (`firewall-endpoint`), the interfaces of a transit gateway attachment or of a VPC endpoint (`eni`), instances with a fixed subnet. Each stands in its
+  subnet (`e1 eni "Attachment" @3,4` in zone 1, `e2` in zone 2), with its own lines, and both lines of a step have the same number. The service they belong to, such as the
+  firewall with its policy, is a card across both beside the zones.
+- **A path that comes back** (inspection, a reply another way) starts at the icon it leaves, never at a subnet, and goes on to where it ends.
+- **Outbound** through a NAT gateway starts at the subnet, not at the service, and goes back to the left along the outer rows.
 - What is outside the VPC goes in the rows above, over what it works on, so its line drops straight down: the deploy stage above the service.
-  A deploy has one line, to the service, also when it shifts traffic (`"blue/green," "shifts traffic"`): one to the load balancer would cross the bands.
+  A deploy that also shifts traffic has one line, to the service (`"blue/green," "shifts traffic"`): one to the load balancer would cross the bands.
