@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // aws-icons.mjs: fetch and search the official AWS Architecture Icons; check, embed and convert a diagram source.
 import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findBrowser, shoot } from './browser.mjs';
 import { box, GROUP_REACH, layout, near, NODE_REACH, segment, wide } from './layout.mjs';
 
 const PAGE = 'https://aws.amazon.com/architecture/icons/';
@@ -17,7 +17,7 @@ const USAGE = `usage: aws-icons.mjs <command>
   check <in.src.svg>...                  lint sources; needs no icons, and checks icon names when there is a local copy;
                                          several files are also checked against each other
   embed [--dark] <in.src.svg> <out.svg>  lint, then write the SVG with the icons in it
-  png <in.svg|page.html> <out.png>       render at 2x (needs Playwright)
+  png <in.svg|page.html> <out.png>       render at 2x (with the Chrome, Chromium or Edge on this machine)
   drawio [--dark] <in.src.svg> <out.drawio>
 --allow-ids lets account IDs and ARNs through check, embed and drawio, when the person asked for them`;
 const die = (msg) => { console.error(msg); process.exit(1); };
@@ -398,30 +398,16 @@ export function embed(input, output, flags) {
   console.log(`${output}: ${count} icons embedded, ${(svg.length / 1024).toFixed(1)} KB`);
 }
 
+/** A PNG at twice the size. False when this machine has nothing to draw it with. */
 export async function png(input, output) {
-  // Playwright from beside this file (or NODE_PATH), or from the project the command runs in.
-  let chromium;
-  for (const base of [import.meta.url, path.resolve('package.json')])
-    for (const name of ['playwright', 'playwright-core', '@playwright/test'])
-      try { chromium ??= createRequire(base)(name).chromium; } catch { /* try the next */ }
-  if (!chromium) die('Playwright is not installed. Add it with `npm i -D playwright && npx playwright install chromium`, or open the SVG in a browser instead; the SVG is complete without it.');
-  const browser = await chromium.launch().catch((e) => { throw new Error(`Playwright could not start Chromium (${e.message.split('\n')[0]}). Try \`npx playwright install chromium\`.`); });
-  const page = await browser.newPage({ deviceScaleFactor: 2 });
-  if (input.endsWith('.html')) { // a built page, such as a Lede page: the whole page
-    await page.setViewportSize({ width: 1200, height: 800 });
-    await page.goto(`file://${path.resolve(input)}`);
-    await page.screenshot({ path: output, fullPage: true });
-  } else {
-    // As an <img>, the way a README shows it: strict XML, no script, nothing fetched.
-    await page.setContent('<body style="margin:0"><img style="display:block"></body>');
-    const img = page.locator('img');
-    const shown = await img.evaluate((el, src) => { el.src = src; return el.decode().then(() => true, () => false); }, `data:image/svg+xml;base64,${fs.readFileSync(input).toString('base64')}`);
-    if (!shown) { await browser.close(); die(`${input} does not display: it is not valid SVG`); }
-    await img.screenshot({ path: output });
-  }
-  await browser.close();
+  const browser = findBrowser();
+  if (browser) await shoot(browser, input, output);
+  else if (/\.html?$/i.test(input)) return false;
+  else try { execFileSync('rsvg-convert', ['-z', '2', '-o', output, input], { stdio: 'ignore' }); } catch { return false; }
   console.log(output);
+  return true;
 }
+export const NO_BROWSER = 'no PNG: there is no Chrome, Chromium or Edge here (CHROME_PATH can name one). The SVG is complete and has passed every check; nothing needs installing.';
 
 // The source SVG as a draw.io file: icons become image shapes holding the same untouched icon, each node's name and
 // sublabel ride on its icon, edges are connectors bound to the icons at both ends, and everything else keeps its place.
@@ -541,7 +527,7 @@ async function main([cmd, ...rest]) {
   else if (cmd === 'find' && args.length) find(args);
   else if (cmd === 'check' && args.length) check(args, flags);
   else if (cmd === 'embed' && args.length === 2) embed(...args, flags);
-  else if (cmd === 'png' && args.length === 2) await png(...args).catch((e) => die(`png failed: ${e.message}`));
+  else if (cmd === 'png' && args.length === 2) await png(...args).then((ok) => ok || die(NO_BROWSER), (e) => die(`png failed: ${e.message}`));
   else if (cmd === 'drawio' && args.length === 2) drawio(...args, flags);
   else die(USAGE);
 }

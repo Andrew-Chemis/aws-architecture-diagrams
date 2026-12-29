@@ -30,10 +30,11 @@ Then ask for a diagram in plain words:
 Draw the request path of the CDK app in this repository.
 ```
 
-The skill reads the synthesized CloudFormation templates, picks one question for the diagram to answer, keeps it to
-six to nine services and writes a self-contained SVG. A linter checks the layout, and the skill looks at a rendered PNG
-before it finishes. The first run downloads AWS's icon package once (about 14 MB) into
-`~/.cache/aws-architecture-icons/`; later runs are offline. It needs Node 22 or later and `unzip`, plus Playwright for the PNG preview.
+The skill lists what the synthesized CloudFormation templates deploy, writes a short layout file, and a script turns that
+into a self-contained SVG: it places everything, routes and labels the lines, and checks the result. The skill looks at a
+rendered PNG before it finishes. The first run downloads AWS's icon package once (about 14 MB) into
+`~/.cache/aws-architecture-icons/`; later runs are offline. It needs Node 22 or later and `unzip`. The PNG is drawn by the Chrome, Chromium or Edge
+already on the machine; without one you still get the SVG.
 
 Other prompts that work:
 

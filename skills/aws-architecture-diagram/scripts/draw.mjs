@@ -4,7 +4,7 @@
 // The format is in SKILL.md.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { embed, drawio, fetchIcons, load, png, search, unalias } from './aws-icons.mjs';
+import { embed, drawio, fetchIcons, load, NO_BROWSER, png, search, unalias } from './aws-icons.mjs';
 import { wide } from './layout.mjs';
 import { meets, placeLabels, route } from './route.mjs';
 
@@ -390,6 +390,6 @@ async function main(args) {
   if (laid.tight.length) console.log(`tight: ${laid.tight.map((e) => `the label of ${e.from} to ${e.to}`).join(', ')}`);
   embed(`${base}.src.svg`, `${base}.svg`, flags);
   if (args.includes('--drawio')) drawio(`${base}.src.svg`, `${base}.drawio`, flags);
-  await png(`${base}.svg`, `${base}.png`);
+  if (!await png(`${base}.svg`, `${base}.png`)) console.log(NO_BROWSER);
 }
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });

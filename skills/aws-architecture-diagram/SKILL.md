@@ -18,7 +18,7 @@ icons. `$S` below is the `scripts/` folder beside this file; it needs Node 22+.
    `node $S/draw.mjs architecture.txt`. It writes `architecture.svg`, `.png` and `.src.svg`. The first run downloads the icons.
    If it names a fault, fix that line and run it again; a note about
    two lines that cross needs nothing.
-3. **Look** at the PNG once. Change the layout file only for something a reader would trip on: a long detour, a label far from
+3. **Look** at the PNG once (no browser on the machine: no PNG, and the checks have to do; install nothing). Change the layout file only for something a reader would trip on: a long detour, a label far from
    its line, a wrong fact. Usually that is one more run at most.
 4. **Answer** in a few lines: the files, and anything left out or assumed.
 
