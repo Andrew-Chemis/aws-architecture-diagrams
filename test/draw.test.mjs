@@ -7,6 +7,7 @@ import path from 'node:path';
 import { read } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
 import { parse, structure } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
 import { route } from '../skills/aws-architecture-diagram/scripts/route.mjs';
+import { findBrowser, shoot } from '../skills/aws-architecture-diagram/scripts/browser.mjs';
 import { runDraw, standIn } from './stand-ins.mjs';
 import { saysService, serviceOf } from '../skills/aws-architecture-diagram/scripts/text.mjs';
 
@@ -317,4 +318,10 @@ test('steps too wide to read on a page say so too, and a long event name breaks 
   assert.match(five.stdout, /px wide: .*Use fewer steps/);
   assert.match(draw(steps(2, 'OrderProcessor.WaitingCompletion')).src, />WaitingCompletion</);
   assert.doesNotMatch(draw(steps(2, 'Paid')).stdout, /px wide/);
+});
+
+test('the picture is taken by the browser of this machine', { skip: !findBrowser() }, async () => {
+  const to = path.join(tmp, 'shot.png');
+  await shoot(findBrowser(), path.join(icons, 'Arch_AWS-Lambda_48.svg'), to);
+  assert.equal(fs.readFileSync(to).toString('latin1', 1, 4), 'PNG');
 });

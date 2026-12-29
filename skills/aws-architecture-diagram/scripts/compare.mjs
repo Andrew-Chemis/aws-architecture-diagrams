@@ -9,11 +9,11 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fromKey, list, parse, structure } from './aws-icons.mjs';
 import { isFirm, NODES, readSystem } from './inventory.mjs';
+import { flat } from './text.mjs';
 
 const open = (file) => { const doc = parse(fs.readFileSync(file, 'utf8')); return { ...structure(doc), doc }; };
 
 // A name without its case, its punctuation and the word for its kind: `Create order`, `create-order` and `CreateOrderFunction` are one.
-const flat = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
 const KIND = /(function|lambda|fn|handler|table|queue|topic|bucket|api|service|statemachine|cluster|repository|distribution|userpool|eventbus)$/;
 const short = (s) => { const f = flat(s), cut = f.replace(KIND, ''); return cut.length > 2 ? cut : f; };
 // Whether an icon, by its file name, is the picture of a service: AWS's files spell the short names out, and some services have more than one.

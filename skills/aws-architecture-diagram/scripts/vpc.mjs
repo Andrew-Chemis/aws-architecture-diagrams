@@ -1,7 +1,7 @@
 // A layout file for a VPC with two Availability Zones: tiers of subnets from top to bottom, the zones side by side, and between them the
 // name of each service once, tied to its icon in each zone. The format is in reference/vpc.md.
 import { wide } from './layout.mjs';
-import { COLORS, esc, flow, INK, legend, MUTED, numbered, OUTLINES, page, RED, tokens, up, wrap } from './text.mjs';
+import { badge, COLORS, esc, flow, INK, legend, MUTED, numbered, OUTLINES, page, RED, tokens, up, wrap } from './text.mjs';
 import { rows as trafficRows } from './traffic.mjs';
 
 const BOLD = 13, RAIL = 14, SUB = 12, TEAL = '#007F80', VPC = '#8C4FFF';
@@ -113,11 +113,11 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
   const rect = (b, { fill = 'none', stroke, dash, cls, rx, width } = {}) => out.push(`  <rect${cls ? ` class="${cls}"` : ''}${rx ? ` rx="${rx}"` : ''} x="${b.x0}" y="${b.y0}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="${fill}" stroke="${stroke}"${dash ? ` stroke-dasharray="${dash}"` : ''}${width ? ` stroke-width="${width}"` : ''}/>`);
   const node = (n, cx, cy, lines) => { icon(iconOf(n), cx - 24, cy - 24, 48); lines.forEach((l, k) => text(cx, cy + 40 + 16 * k, l, { cls: k ? 'sub' : 'name' })); };
   const line = (d, style, from, tie) => over.push(`  <path class="edge ${tie ?? `f${doc.flows.indexOf(style)}`}"${from ? ` from="${esc(from)}"` : ''} d="${d}"${tie ? ` stroke="${style}"` : ''}/>`);
-  const badge = (cx, y, no, style) => over.push(`  <circle cx="${cx}" cy="${y - 4}" r="8" fill="${style.color}"/>`, `  <text class="elabel step" x="${cx}" y="${y}" fill="#FFFFFF">${no}</text>`);
   const label = (x, y, s, style, anchor = 'from', no) => {
-    if (no) badge(anchor === 'to' ? x - 8 - (s ? 6 + wide(s, 11) : 0) : x + 8, y, no, style);
-    if (no && anchor !== 'to') x += 20;
-     if (s) over.push(`  <text class="elabel ${anchor}" x="${x}" y="${y}" fill="${style.color}">${esc(s)}</text>`); };
+    const back = anchor === 'to';
+    if (no) over.push(...badge(back ? x - 8 - (s ? 6 + wide(s, 11) : 0) : x + 8, y, no, style.color));
+    if (s) over.push(`  <text class="elabel ${anchor}" x="${no && !back ? x + 20 : x}" y="${y}" fill="${style.color}">${esc(s)}</text>`);
+  };
 
   const { tiers, entry } = doc, rows = tiers.flatMap((t) => t.services.map((s) => ({ s, t }))), nat = tiers.find((t) => t.nat)?.nat;
   const gate = Boolean(entry || (nat && doc.lines.some((l) => l.b === nat)));
@@ -129,7 +129,7 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     s.at = [0, 1].map((z) => s.inZone[z] ?? (s.inZone.length ? null : []));
   }
   const railW = up(Math.max(160, ...rows.flatMap(({ s }) => [...s.name.map((l) => wide(l, RAIL, true)), ...s.rest.map((l) => wide(l.replace(/^sg:/, ''), SUB))]).map((w) => w + 24)), 16);
-  const lanes = past(doc);
+  const lanes = doc.lines.filter((l) => l.side); // `read` gave each its side
   const side = up(32 + Math.max(0, ...lanes.map((l) => 16 + Math.max(...l.label.split(' ').map((v) => wide(v, 11))))), 8);
   // Across a zone, from the middle of the picture out: its icons, and the NAT gateway in a column of its own.
   const half = Math.max(24, ...rows.flatMap(({ s }) => s.at.flatMap((ls) => (ls ?? []).map((l, k) => wide(l, k ? 11 : BOLD, !k) / 2))));
@@ -193,17 +193,23 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     if (l.no) { label(x, y, '', l.style, anchor, l.no); y += 16; }
     l.label.split(' ').forEach((v, k) => label(x, y + 14 * k, v, l.style, anchor));
   };
+  /** A line past the names, from height `a` round to height `b`; gives where its words go. */
+  const detour = (l, start, a, b, from) => {
+    const d = l.side, x = rail[d > 0 ? 1 : 0], lane = x + 16 * d, down = b > a ? 1 : -1;
+    line(`${start(x + 4 * d)} H${lane - 8 * d} Q${lane} ${a} ${lane} ${a + 8 * down} V${b - 8 * down} Q${lane} ${b} ${lane - 8 * d} ${b} H${x + 4 * d}`, l.style, from);
+    return lane + 8 * d;
+  };
+  const into = doc.lines.filter((l) => l.a === entry), once = alike(doc, entry);
+  if (into.length) { line(`M${C} ${actor + 28} V${V - 12}`, into[0].style, `${entry.name} -> Internet gateway`); if (once) label(C + 8, cloud + 28, into[0].label, into[0].style, 'from', into[0].no); }
   for (const l of doc.lines) {
     if (l.a === entry) {
-      const said = doc.lines.filter((o) => o.a === entry), once = alike(doc, entry);
-      if (l === said[0]) { line(`M${C} ${actor + 28} V${V - 12}`, l.style, `${entry.name} -> Internet gateway`); if (once) label(C + 8, cloud + 28, l.label, l.style, 'from', l.no); }
-      if (lanes.includes(l)) {
-        const d = l.side, x = rail[d > 0 ? 1 : 0], lane = x + 16 * d, a = V + 52, b = l.b.cy - 12;
-        line(`M${C + 12 * d} ${V + 44} V${a} H${lane - 8 * d} Q${lane} ${a} ${lane} ${a + 8} V${b - 8} Q${lane} ${b} ${lane - 8 * d} ${b} H${x + 4 * d}`, l.style, `Internet gateway -> ${l.b.lines[0]}`);
-        if (!once) beside(l, lane + 8 * d, rows[0].s.cy + 28);
+      const from = `Internet gateway -> ${l.b.lines[0]}`;
+      if (l.side) {
+        const x = detour(l, () => `M${C + 12 * l.side} ${V + 44} V${V + 52}`, V + 52, l.b.cy - 12, from);
+        if (!once) beside(l, x, rows[0].s.cy + 28);
         continue;
       }
-      line(`M${C} ${V + 44} V${rows[0].s.cy - rows[0].s.half - 4}`, l.style, `Internet gateway -> ${l.b.lines[0]}`);
+      line(`M${C} ${V + 44} V${rows[0].s.cy - rows[0].s.half - 4}`, l.style, from);
       if (!once) label(C - 8, V + 66, l.label, l.style, 'to', l.no); // the others leave to the right first
       continue;
     }
@@ -217,12 +223,10 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
       if (nat.zones.length === 1 && l.a.at.every(Boolean)) notes.unshift(`${l.a.lines[0]} in both zones goes out through the one ${/gateway/i.test(nat.name) ? nat.name : `${nat.name} gateway`}.`);
       continue;
     }
-    if (!lanes.includes(l)) { const [a, b] = [l.a.cy + l.a.half + 4, l.b.cy - l.b.half - 4]; line(`M${C} ${a} V${b}`, l.style, goes(l)); label(C + 8, up((a + b) / 2, 4), l.label, l.style, 'from', l.no); continue; }
+    if (!l.side) { const [a, b] = [l.a.cy + l.a.half + 4, l.b.cy - l.b.half - 4]; line(`M${C} ${a} V${b}`, l.style, goes(l)); label(C + 8, up((a + b) / 2, 4), l.label, l.style, 'from', l.no); continue; }
     // One that goes past the service between runs beside the names.
-    const right = l.side > 0, d = l.side, x = rail[right ? 1 : 0], lane = x + 16 * d, down = l.b.cy > l.a.cy ? 1 : -1, [a, b] = [l.a.cy + 12 * down, l.b.cy - 12 * down];
-    line(`M${x + 4 * d} ${a} H${lane - 8 * d} Q${lane} ${a} ${lane} ${a + 8 * down} V${b - 8 * down} Q${lane} ${b} ${lane - 8 * d} ${b} H${x + 4 * d}`, l.style, goes(l));
-    const words = l.label.split(' ').length + (l.no ? 1 : 0);
-    beside(l, lane + 8 * d, l.a.cy + 28 - (down < 0 ? 40 + 14 * words : 0));
+    const down = l.b.cy > l.a.cy ? 1 : -1, a = l.a.cy + 12 * down, x = detour(l, (edge) => `M${edge} ${a}`, a, l.b.cy - 12 * down, goes(l));
+    beside(l, x, l.a.cy + 28 - (down < 0 ? 40 + 14 * (l.label.split(' ').length + (l.no ? 1 : 0)) : 0));
   }
   let bottom = aws.y1, right = aws.x1;
   const all = traffic ? ways(doc) : [];

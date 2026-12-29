@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrowser, shoot } from './browser.mjs';
 import { box, GROUP_REACH, layout, near, NODE_REACH, segments, wide } from './layout.mjs';
+import { flat } from './text.mjs';
 
 const PAGE = 'https://aws.amazon.com/architecture/icons/';
 const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aws-architecture-icons');
@@ -391,7 +392,6 @@ function check(inputs, flags) {
 // Nodes are the same thing when they share a `from`, or their name and sublabel in any spelling.
 function across(docs) {
   const problems = [], notes = [], seen = new Map();
-  const flat = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
   const things = docs.map(([file, nodes]) => new Map(nodes.filter((n) => n.labels.length).map((n) => {
     const { shown } = n, thing = { file, n, shown, icon: n.it.a.name };
     const key = fromKey(n) ?? flat(shown);

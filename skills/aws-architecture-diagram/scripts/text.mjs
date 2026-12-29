@@ -21,6 +21,8 @@ export function numbered(words, flows) {
   const no = words.find((w) => /^(\d{1,2}|[A-Z])$/.test(w) && !flows.some((f) => f.id === w));
   return { no, flow: words.find((w) => w !== no) };
 }
+/** The number of a step in a circle, its figure on the baseline `y`. */
+export const badge = (cx, y, no, color) => [`  <circle cx="${cx}" cy="${y - 4}" r="8" fill="${color}"/>`, `  <text class="elabel step" x="${cx}" y="${y}" fill="#FFFFFF">${no}</text>`];
 export const legend = (flows, used) => flows.map((f, k) => ({ cls: `f${k}`, color: f.color, dash: f.dash, name: used(f) ? f.name : '' }));
 
 // What AWS calls a service where its icon file says it at length, and other words that name it well enough.
@@ -28,7 +30,7 @@ const BRIEF = { 'Simple-Storage-Service': 'S3', 'Simple-Queue-Service': 'SQS', '
   'Managed-Streaming-for-Apache-Kafka': 'MSK', 'Managed-Workflows-for-Apache-Airflow': 'MWAA', 'Identity-and-Access-Management': 'IAM', 'Identity-Access-Management': 'IAM', 'Simple-Storage-Service-Glacier': 'S3 Glacier', 'Key-Management-Service': 'KMS' };
 const PARTS = { 'NAT-Gateway': 'NAT gateway', 'Internet-Gateway': 'Internet gateway', Endpoints: 'VPC endpoint', 'Application-Load-Balancer': 'Application Load Balancer', 'Network-Load-Balancer': 'Network Load Balancer', 'Classic-Load-Balancer': 'Classic Load Balancer', 'VPN-Gateway': 'VPN gateway' };
 const ALSO = { ECS: 'fargate', RDS: 'aurora', EKS: 'kubernetes', MWAA: 'airflow', MSK: 'kafka', 'NAT gateway': 'nat gateway', 'Application Load Balancer': 'load balancer', 'Network Load Balancer': 'load balancer', 'VPC endpoint': 'endpoint' };
-const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+export const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The AWS service an icon file stands for, as { full: 'Amazon S3', brief: 'S3' }; null for people, clients and other things outside AWS. */
 export function serviceOf(icon) {
@@ -40,7 +42,7 @@ export function serviceOf(icon) {
 }
 
 /** Whether these words already say which service it is: as words of their own, or at the front of a name like DynamoDBTable. */
-export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief.replace(/ Service$/, ''), ...(ALSO[brief]?.split('|') ?? [])].some((w) => {
+export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief.replace(/ Service$/, ''), ...(ALSO[brief] ? [ALSO[brief]] : [])].some((w) => {
   const name = w.split(/[^A-Za-z0-9]+/).join('[^A-Za-z0-9]*'), whole = new RegExp(`(?<![a-z0-9])${name}s?(?![a-z0-9])`, 'i'), front = new RegExp(`(?<![A-Za-z0-9])${name}(?=[A-Z][a-z])`);
   return texts.some((t) => whole.test(t) || front.test(t));
 });
