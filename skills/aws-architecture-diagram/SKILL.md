@@ -108,7 +108,7 @@ Columns and rows are numbered cells, as wide as what is in them; numbers may be 
   ```
 
   A `note` says what the straight lines hide: a load balancer reaches targets in both zones, and which zone something is in when the
-  source doesn't say. A line to a database cluster ends at its outline (`task1 -> db`) unless the source says writer or reader.
+  source doesn't say. Who uses the writer and who the reader is a guess unless the source names an endpoint: draw one line from outline to outline (`svc -> db`).
 - A VPC where every zone holds the same things and none needs an icon in each: no zones. Draw one subnet box, "2 isolated subnets, one in
   each zone", with each thing in it once. Use a card across both zones only beside things that do differ by zone.
 - Many services on one bus: the services side by side in a row, the bus a card under them across all their columns.

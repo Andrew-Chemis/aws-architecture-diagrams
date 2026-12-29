@@ -1,7 +1,7 @@
 // layout.mjs: what a reader would see as a fault in a drawn diagram, from its shapes alone.
 // It knows nothing of SVG or draw.io: `lint` in aws-icons.mjs turns a source into these shapes, all in canvas pixels.
 //   icons   { what, box, corner, onVpcBorder }    corner: a group's own icon, not a node; onVpcBorder: AWS draws it across that border
-//   groups  { what, box, isVpc, spans, card }     spans: AWS draws it across other groups; card: a filled box drawn over them
+//   groups  { what, box, isVpc, isZone, spans, card }     spans: AWS draws it across other groups; card: a filled box drawn over them
 //   labels  { what, box, text, fill, onEdge, ofNode }
 //   edges   { what, pts, segs }                   segs: from `segment`
 //   masks   { box }                               a paper-coloured patch that hides the line behind an edge label
@@ -155,9 +155,33 @@ function containment({ icons, groups }, { problems }) {
     }
 }
 
+export const ZONE_GAP = 160; // how far apart two Availability Zones side by side may be
+
+// AWS puts a group's icon in its top left corner, and draws the zones of a VPC close together.
+function awsLook({ icons, groups }, { problems }) {
+  for (const i of icons.filter((x) => x.corner))
+    if (!groups.some((g) => g.box.x0 === i.box.x0 && g.box.y0 === i.box.y0)) problems.push(`${i.what} at ${i.box.x0},${i.box.y0} is not in the top left corner of a group, where AWS always puts it`);
+  const zones = groups.filter((g) => g.isZone).toSorted((a, b) => a.box.x0 - b.box.x0);
+  zones.slice(1).forEach((b, k) => {
+    const a = zones[k], gap = b.box.x0 - a.box.x1;
+    if (gap > ZONE_GAP && a.box.y0 === b.box.y0) problems.push(`${a.what} and ${b.what} are zones ${gap}px apart; keep them within ${ZONE_GAP}px`);
+  });
+}
+
+// A line with a short step in it, or many turns, looks like a mistake.
+function bends({ edges }, { notes }) {
+  for (const { what, pts } of edges) {
+    // A rounded corner is several points; only a change of direction is a turn.
+    const turns = pts.filter((p, k) => !k || k === pts.length - 1 || (p[0] - pts[k - 1][0]) * (pts[k + 1][1] - p[1]) !== (p[1] - pts[k - 1][1]) * (pts[k + 1][0] - p[0]));
+    const segs = turns.slice(1).map((q, k) => segment(turns[k], q)), jog = segs.slice(1, -1).find((s) => s.axis !== null && s.hi - s.lo < 24);
+    if (jog) notes.push(`${what} has a ${jog.hi - jog.lo}px step in it; line up its ends`);
+    else if (segs.length > 4) notes.push(`${what} turns ${segs.length - 1} times; move one end so it turns less`);
+  }
+}
+
 /** Every layout rule over one diagram's shapes. `problems` are faults; `notes` are for a person to judge. */
 export function layout(shapes) {
   const found = { problems: [], notes: [] };
-  for (const rule of [offCanvas, edgeRoutes, maskCuts, edgePairs, overlaps, density, containment]) rule(shapes, found);
+  for (const rule of [offCanvas, edgeRoutes, maskCuts, edgePairs, overlaps, density, containment, awsLook, bends]) rule(shapes, found);
   return found;
 }

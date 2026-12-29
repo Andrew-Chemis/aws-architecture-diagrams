@@ -23,6 +23,8 @@ Rules:
   no copy of a script or the pack, and anything only some diagrams need goes in `reference/`.
 - A layout rule a program can check belongs in `layout.mjs` (or in `aws-icons.mjs` when it is about the SVG source), with a case
   in `test/helper.test.mjs`, and not in the review checklist. `layout.mjs` sees plain shapes, never SVG. A rule in `SKILL.md` and the lint that checks it must give the same number.
+- Every fault someone finds in a picture becomes a lint rule, or a property in `test/vpc-properties.test.mjs` when it is about how `draw.mjs`
+  places things, in the same change as its fix.
 - The skill works in full without Lede. Look at a rendered PNG after changing a layout rule or an example.
 - The pack format belongs to Lede (`lede-lang/lede`, spec section 9, "Icons and packs"). A pack is data: names
   and line styles, no path, no pattern, no code. `test/pack.test.mjs` checks the same forms Lede checks.

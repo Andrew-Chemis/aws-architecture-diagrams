@@ -74,6 +74,12 @@ test('a gateway above two zones sits on the VPC border, forks to both, and the o
   assert.match(src, /Red names are security groups/);
 });
 
+test('a line to one database of a cluster asks whether the source says so', () => {
+  const text = (to) => `z1 az "Zone 1" {\n  t1 lambda "Task" @1,1\n  d1 dynamodb "Writer" @1,2\n}\nz2 az "Zone 2" {\n  t2 lambda "Task" @2,1\n  d2 dynamodb "Reader" @2,2\n}\nsvc group "Service" @1-2,1\ndb group "Cluster" @1-2,2\n${to}`;
+  assert.match(draw(text('t1 -> d1')).stdout, /does the source say this one uses "Writer"/);
+  assert.doesNotMatch(draw(text('svc -> db')).stdout, /does the source say/);
+});
+
 test('--drawio and --dark work from a layout file', () => {
   const { base, stderr } = draw(example, '--drawio', '--dark');
   assert.equal(stderr, '');

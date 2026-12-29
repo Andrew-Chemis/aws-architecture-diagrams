@@ -269,7 +269,7 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
       const stroke = c.stroke.toUpperCase(), card = cls.includes('card');
       if (card && (!c.fill || c.fill === 'none')) problems.push(`the card at ${x},${y} needs a fill: it hides the borders behind it`);
       // The VPC's purple; and the orange of Auto Scaling and red of security groups, which AWS draws across subnets.
-      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', spans: ['over', 'zone', 'tag'].some((k) => cls.includes(k)) || ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
+      found.groups.push({ what: `the ${card ? 'card' : 'group'} at ${x},${y}`, card, isVpc: stroke === '#8C4FFF', isZone: stroke === '#00A4A6' && c['stroke-dasharray'] === '6 4', spans: ['over', 'zone', 'tag'].some((k) => cls.includes(k)) || ['#ED7100', '#DD344C'].includes(stroke), box: box(x, y, w, h) });
     },
     circle(a) {
       found.dots.push({ what: `the circle at ${a.cx},${a.cy}`, box: box(a.cx - a.r, a.cy - a.r, 2 * a.r, 2 * a.r) });
@@ -299,7 +299,7 @@ function shapes({ items, look, W, H, paper = '#FFFFFF' }) {
 }
 
 // Problems stop `embed`; notes are printed and let through.
-function lint(doc, allowIds) {
+export function lint(doc, allowIds) {
   const { found, problems } = shapes(doc), seen = layout(found), { ids, secrets } = privateText(doc, found.labels);
   return {
     problems: [...new Set([...sourceRules(doc), ...problems, ...seen.problems, ...(allowIds ? [] : ids), ...secrets])],

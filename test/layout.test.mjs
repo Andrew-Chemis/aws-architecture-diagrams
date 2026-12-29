@@ -48,3 +48,18 @@ test('a card hides the borders behind it, and no line runs through one it has no
   const seen = check({ groups: [card('balancer', 200, 100, 120, 300)], icons: [icon('A', 40, 200), icon('B', 400, 200)], edges: [edge('A to B', [92, 224], [396, 224])] });
   assert.deepEqual(seen.problems, ['A to B passes through balancer and has no end there']);
 });
+
+test('a group icon out of the top left corner of its group, and zones far apart, are problems', () => {
+  const corner = (x, y) => ({ what: 'Public-subnet_32', corner: true, box: box(x, y, 32, 32) }), zone = (what, x) => ({ ...group(what, x, 80, 200, 200), isZone: true, spans: true });
+  assert.deepEqual(check({ icons: [corner(80, 80)], groups: [group('subnet', 80, 80, 200, 200)] }).problems, []);
+  assert.match(check({ icons: [corner(248, 80)], groups: [group('subnet', 80, 80, 200, 200)] }).problems.join(), /not in the top left corner/);
+  assert.deepEqual(check({ groups: [zone('one', 80), zone('two', 360)] }).problems, []);
+  assert.deepEqual(check({ groups: [zone('one', 80), zone('two', 480)] }).problems, ['one and two are zones 200px apart; keep them within 160px']);
+});
+
+test('a short step in a line, and many turns, are worth a note; a rounded corner is neither', () => {
+  const icons = [icon('A', 120, 120), icon('B', 320, 104), icon('C', 320, 320)];
+  assert.match(check({ icons, edges: [edge('A to B', [172, 144], [240, 144], [240, 128], [316, 128])] }).notes.join(), /16px step/);
+  assert.deepEqual(check({ icons, edges: [edge('A to C', [172, 144], [232, 144], [240, 144], [240, 152], [240, 336], [240, 344], [248, 344], [316, 344])] }).notes, []);
+  assert.match(check({ icons, edges: [edge('A to C', [144, 172], [144, 240], [200, 240], [200, 280], [260, 280], [260, 344], [316, 344])] }).notes.join(), /turns 5 times/);
+});
