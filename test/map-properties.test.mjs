@@ -74,3 +74,8 @@ test('the address ranges of several subnets go under their name', () => {
   assert.deepEqual(lines('3 data subnets, 10.0.100-102.0/24')[1], '10.0.100-102.0/24');
   assert.deepEqual(lines('App 10.0.0.0/24'), ['App', '10.0.0.0/24']);
 });
+
+test('a label stands clear of a box beside its line where it can', () => {
+  const [spot] = placeLabels([{ w: 40, h: 12, pts: [[100, 0], [100, 200]] }], { busy: [{ x0: 108, y0: 80, x1: 300, y1: 120 }], lines: [[[100, 0], [100, 200]]], borders: [] });
+  assert.ok(spot.box.x1 < 100 || spot.box.y1 <= 72 || spot.box.y0 >= 128, JSON.stringify(spot.box));
+});

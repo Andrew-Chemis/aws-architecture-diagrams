@@ -18,8 +18,7 @@ the Node it finds, also when `node` is not on the PATH, so do not search the dis
 2. **Draw.** In one command, write the layout file and run it: `cat > architecture.txt <<'E' ... E` then
    `sh $S/node.sh draw.mjs architecture.txt`. It writes `architecture.svg`, `.png` and `.src.svg`. The first run downloads the icons.
    If it names a fault, fix that line and run it again; a note about two lines that cross needs nothing.
-3. **Look** at the PNG once (no browser: no PNG, and the checks have to do; install nothing). Change the layout file only for something a reader would trip on: a long detour, a label far from
-   its line, a wrong fact. That is one more run at most.
+3. **Look** at the PNG once (no browser, no PNG: install nothing). Change the layout file only for something a reader would trip on: a long detour, a wrong fact. That is one more run at most.
 4. **Answer** briefly: where the files are, what is left out or assumed.
 
 Add `--drawio` for an editable draw.io file (when the person will edit by hand), `--dark` for a dark one (`architecture-dark.svg`).
@@ -72,7 +71,7 @@ ship -> table request 5 "PutItem"
 - **Box around things:** end the line with `{`, and close with `}`. `cloud`, `account`, `region`, `vpc`, `az`, `public`, `private`
   (subnets), `sg`, `asg`, `datacenter`, `group` (a stack or a part), and `card` or `card:icon` (a pipeline with its stages, an ECS service
   with its tasks). A box fits what is in it; give it `@1-3,4-5` to make it larger, or when it is empty (then without braces).
-- **Line:** `a -> b flow "label" "second line"`, `<->` for both ways. Either end may be a box or card. It points away from the caller, and from a
+- **Line:** `a -> b flow "label" "second line"`, `<->` for one exchange, never for two steps. Either end may be a box or card. It points away from the caller, and from a
   queue, stream or bus to what it starts. `a -> b flow 1 "label"` numbers it: number the main path in the order it runs, and a second path
   A, B, C. Say in a `note` what each follows.
 - **Flow:** `flow id colour dashed "Legend text"`. Colours: `blue`, `purple`, `green`, `grey`, `ink`.
@@ -82,7 +81,7 @@ ship -> table request 5 "PutItem"
 
 ## Placing
 
-Columns and rows are cells as wide as what is in them. A thing at `@0,5-6` sits midway.
+Columns and rows are cells as wide as what is in them; 7 columns are the most a page holds. A thing at `@0,5-6` sits midway.
 
 - Time runs left to right. People and outside systems: column 0, outside `cloud`. The main path is one straight row.
 - Put what a line joins in one row or column with nothing between, so the line is straight.

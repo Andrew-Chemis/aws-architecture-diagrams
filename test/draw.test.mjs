@@ -263,3 +263,9 @@ test('a list whose title names the service does not repeat it on each row', () =
   assert.match(list('Orders'), />Lambda · GET \/a</);
   assert.match(list('Lambda functions'), />GET \/a</);
 });
+
+test('a map too wide to read on a page says so', () => {
+  const row = (n) => Array.from({ length: n }, (_, i) => `t${i} lambda "UpdateSearchClusterFunction" "GET /recommendations/{bookId}" @${i + 1},1`).join('\n');
+  assert.match(draw(row(9)).stdout, /wide: on a page the words get too small/);
+  assert.doesNotMatch(draw(row(4)).stdout, /too small/);
+});

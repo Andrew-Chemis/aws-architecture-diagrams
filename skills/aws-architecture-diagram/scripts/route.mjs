@@ -157,8 +157,8 @@ export function placeLabels(labels, { busy, lines, borders }) {
           const x0 = level ? at : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (side ? p[1] + 5 : p[1] - 5 - l.h) : at;
           const b = { x0, y0, x1: x0 + l.w, y1: y0 + l.h };
           const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + pieces.filter((t) => meets(b, t, 2)).length * 5 + edgesOf.filter((t) => meets(b, t, 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
-          // Right beside another line it reads as that one's.
-          const cost = hits * 100 + others.get(l).filter((t) => meets(b, t, 10)).length * 25 + side * 12 + off / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
+          // Right beside another line, or against a box, it reads as belonging to that.
+          const cost = hits * 100 + (others.get(l).filter((t) => meets(b, t, 10)).length + busy.filter((t) => meets(b, t, 8)).length) * 25 + side * 12 + off / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
           if (!best || cost < best.cost) best = { cost, hits, box: b, anchor: level ? 'middle' : side ? 'end' : 'start' };
         }
     });
