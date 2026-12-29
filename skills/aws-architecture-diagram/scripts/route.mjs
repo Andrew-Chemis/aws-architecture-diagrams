@@ -89,6 +89,7 @@ export function route({ width, height, edges, solid, foreign, borders }) {
         const nx = x + DIRS[n][0], ny = y + DIRS[n][1];
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
         const turn = n !== d;
+        if (turn && prev[s] < 0) continue; // it goes a step straight out first
         if (turn && (used.on[0][c] || used.on[1][c] || used.near[n & 1][c])) continue; // no corner on another line
         const m = ny * W + nx, ng = g + cost(m, n) + (turn ? BEND : 0);
         if (ng < best[m * 4 + n]) { best[m * 4 + n] = ng; prev[m * 4 + n] = s; heap.push(ng + ahead(m), m * 4 + n); }

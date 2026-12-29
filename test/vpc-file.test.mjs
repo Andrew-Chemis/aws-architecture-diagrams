@@ -11,14 +11,15 @@ const ICONS = { igw: 'Res_Amazon-VPC_Internet-Gateway_48', nat: 'Res_Amazon-VPC_
 function vpc(seed) {
   const next = random(seed), pick = (...list) => list[Math.floor(next() * list.length)];
   const o = { inbound: pick(true, true, false), nat: pick(null, '@1', '@2', '@1-2'), tiers: pick(1, 2, 3), two: pick(true, false), net: pick('10.0', '192.168'), past: pick(true, false), label: pick('HTTP :8080', 'AMQP, TLS :5671', '') };
+  o.second = o.inbound && !(o.two && o.past) && next() < 0.4; // another load balancer that takes requests itself
   const range = (n) => `"${o.net}.${n}.0/24" "${o.net}.${n + 1}.0/24"`, each = () => pick('', '  each "Task" "256 CPU, 512 MB"', '  each "orders-service-task"', '  @1 "Writer" "db.r8g.large"\n  @2 "Reader"', '  @1 "Primary"');
   const text = [
     'title "VPC"', 'flow request blue "Request"', 'flow out grey dashed "Outbound"', `vpc "VPC" "${o.net}.0.0/16"`,
     o.inbound ? 'net internet "Internet"' : '',
-    `tier public "${pick('Public', 'Ingress subnets')}" ${range(0)} {`, o.nat ? `  nat nat "${pick('NAT', 'NAT gateway')}" ${o.nat}` : '', `  lb alb "${pick('Application Load Balancer', 'alb', 'storefront-public-load-balancer')}" "sg:LoadBalancerGroup"`, '}',
+    `tier public "${pick('Public', 'Ingress subnets')}" ${range(0)} {`, o.nat ? `  nat nat "${pick('NAT', 'NAT gateway')}" ${o.nat}` : '', `  lb alb "${pick('Application Load Balancer', 'alb', 'storefront-public-load-balancer')}" "sg:LoadBalancerGroup"`, o.second ? '  api alb "api-alb" "HTTPS :443"' : '', '}',
     ...(o.tiers > 1 ? [`tier private "App" ${range(2)} {`, `  svc fargate "${pick('Fargate service', 'orders')}" "2 tasks" "sg:${pick('ServiceGroup', 'OrdersServiceSecurityGroup')}"`, each(), ...(o.two ? ['  work fargate "Worker"', each()] : []), '}'] : []),
     ...(o.tiers > 2 ? [`tier private "Data" ${range(4)} {`, '  db aurora "Aurora cluster" "PostgreSQL" "sg:DatabaseGroup"', each(), '}'] : []),
-    o.inbound ? 'net -> lb request "HTTPS :443"' : '', o.tiers > 1 ? `lb -> svc request "${o.label}"` : '',
+    o.inbound ? 'net -> lb request "HTTPS :443"' : '', o.second ? 'net -> api request "HTTPS :443"' : '', o.tiers > 1 ? `lb -> svc request "${o.label}"` : '',
     o.tiers > 2 && (!o.two || o.past) ? 'svc -> db request "TCP :5432"' : '', o.tiers > 2 && o.two ? 'work -> db request "TCP :5432"' : '',
     o.nat && o.tiers > 1 ? 'svc -> nat out' : '',
   ].join('\n');
@@ -62,9 +63,21 @@ test('each service is named once between the zones, and once in each traffic row
   if (!traffic) for (const s of doc.tiers.flatMap((t) => t.services)) assert.equal(src.split(`>${s.name[0]}</text>`).length - 1, 1, s.name[0]);
 }));
 
-test('traffic between neighbours is one straight line, and what goes out turns once each way', () => each(({ src, doc }) => {
+test('the name of the internet gateway stands beside its icon, outside the zones', () => each(({ src }) => {
+  const icon = src.match(/name="Res_Amazon-VPC_Internet-Gateway_48" x="(\d+)" y="(\d+)"/), name = src.match(/<text[^>]* x="(\d+)" y="(\d+)"[^>]*>Internet(?: gateway)?<\/text>\n  <(?!aws-icon)/g)?.at(-1);
+  if (!icon) return;
+  const [, x, y] = src.slice(src.indexOf(icon[0])).match(/<text[^>]* x="(\d+)" y="(\d+)"/), [, right] = rects(src, (r) => r.class === 'zone');
+  assert.ok(name && +x - (+icon[1] + 48) <= 16 && Math.abs(+y - (+icon[2] + 24)) <= 24 && +x < right.x0, `${x},${y}`);
+}));
+
+test('each service that takes requests from outside has its own line from the gateway', () => each(({ src, o }) => {
+  if (o.second) assert.match(src, /from="Internet gateway -&gt; api-alb"/);
+  assert.equal((src.split('How traffic goes')[0].match(/from="Internet -&gt; Internet gateway"/g) ?? []).length, o.inbound ? 1 : 0);
+}));
+
+test('traffic between neighbours is one straight line, and what goes out turns once each way', () => each(({ src, doc, o }) => {
   const path = (from) => src.match(new RegExp(`from="${from}" d="([^"]+)"`))?.[1] ?? '';
-  assert.doesNotMatch(path(`${doc.tiers[0].services[0].lines[0]} -> [^"]*`), /Q/);
+  if (!o.second) assert.doesNotMatch(path(`${doc.tiers[0].services[0].lines[0]} -> [^"]*`), /Q/);
   for (const [, d] of src.matchAll(/from="[^"]* -> (?:NAT[^"]*|Internet gateway)" d="([^"]+)"/g)) assert.ok((d.match(/Q/g) ?? []).length <= 1, d);
 }));
 

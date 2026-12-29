@@ -8,8 +8,15 @@ const BOLD = 13, RAIL = 14, SUB = 12, TEAL = '#007F80', VPC = '#8C4FFF';
 const LOOK = { public: ['#F2F6E8', '#56740D', 'Public-subnet_32'], private: ['#E6F6F7', TEAL, 'Private-subnet_32'] };
 export const isKind = (text) => /^\s*tier\s+(public|private)\s/m.test(text);
 
-/** The lines between services that do not stand one right under the other: they run beside the names. */
-const past = (doc) => { const all = doc.tiers.flatMap((t) => t.services); return doc.lines.filter((l) => l.a?.kind === 'service' && l.b?.kind === 'service' && all.indexOf(l.b) - all.indexOf(l.a) !== 1); };
+/** The lines that go past a service on their way, from another service or from outside: they run beside the names. `side` is 1 right, -1 left, 0 where neither is free. */
+function past(doc) {
+  const all = doc.tiers.flatMap((t) => t.services), taken = { 1: [], [-1]: [] }, at = (n) => (n.kind === 'entry' ? -1 : all.indexOf(n));
+  return doc.lines.filter((l) => l.a && ['service', 'entry'].includes(l.a.kind) && l.b?.kind === 'service' && at(l.b) - at(l.a) !== 1).map((l) => {
+    const [lo, hi] = [at(l.a), at(l.b)].sort((a, b) => a - b), side = [1, -1].find((d) => taken[d].every(([a, b]) => b <= lo || a >= hi)) ?? 0;
+    taken[side]?.push([lo, hi]);
+    return Object.assign(l, { side });
+  });
+}
 
 export function read(text) {
   const doc = { title: '', subtitle: '', notes: [], flows: [], vpc: ['VPC'], zones: ['Availability Zone 1', 'Availability Zone 2'], tiers: [], entry: null, lines: [] }, errors = [], ids = new Map();
@@ -64,11 +71,10 @@ export function read(text) {
   if (nats.length > 1) errors.push('NAT gateways in one tier only');
   if (doc.lines.filter((l) => l.b?.kind === 'nat').length > 1) errors.push('one line to the NAT gateway, from the service that needs it most; name the others in a note');
   const lanes = past(doc);
-  if (lanes.length > 2) errors.push(`${lanes.length} lines go past a service between their ends; put services that talk to each other one under the other, or name the lesser ones in a note (2 fit)`);
-  for (const l of lanes) if (l.label.split(' ').some((v) => wide(v, 11) > 48)) errors.push(`line ${l.line}: "${l.label}" stands beside a line that goes past a service, where words of up to 8 letters fit; write the port`);
-  if (doc.lines.filter((l) => l.a?.kind === 'entry').length > 1) errors.push('one line in from outside, to the service that takes the requests');
-  const way = doc.lines.find((l) => l.a?.kind === 'entry');
-  if (way?.b && way.b !== rows[0]) errors.push(`line ${way.line}: put "${way.to}" first in the first tier; the requests come in there`);
+  if (lanes.some((l) => !l.side)) errors.push(`${lanes.length} lines go past a service between their ends; put services that talk to each other one under the other, or name the lesser ones in a note (2 fit beside one service)`);
+  for (const l of lanes) if (l.a.kind === 'service' && l.label.split(' ').some((v) => wide(v, 11) > 48)) errors.push(`line ${l.line}: "${l.label}" stands beside a line that goes past a service, where words of up to 8 letters fit; write the port`);
+  const into = doc.lines.filter((l) => l.a?.kind === 'entry'), way = into[0];
+  if (way && into.every((l) => l.b !== rows[0])) errors.push(`line ${way.line}: put "${way.to}" first in the first tier; the requests come in there`);
   return { doc, errors };
 }
 
@@ -169,11 +175,18 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
   if (entry) { icon(iconOf(entry), C - 24, actor - 24, 48); text(C + 32, actor + 5, entry.name, { cls: 'name from' }); }
   if (gate) {
     out.push(`  <rect x="${C - 28}" y="${V - 4}" width="56" height="8" fill="#FFFFFF"/>`); icon(iconOf(GATE), C - 24, V - 8, 48);
-    text(zoneX[1][0], V + (nat?.zones.includes(1) ? 40 : 21), 'Internet gateway', { bold: true });
+    const fits = C + 34 + wide('Internet gateway', BOLD, true) < zones[1].x0 - 4; // its name stays beside it, under a line that comes from the right
+    (fits ? ['Internet gateway'] : ['Internet', 'gateway']).forEach((l, k) => text(C + 34, V + (nat?.zones.includes(1) ? 32 : fits ? 21 : 16) + 15 * k, l, { bold: true }));
   }
   for (const l of doc.lines) {
     if (l.a === entry) {
-      line(`M${C} ${actor + 28} V${V - 12}`, l.style, `${entry.name} -> Internet gateway`); label(C + 8, cloud + 28, l.label, l.style);
+      const said = doc.lines.filter((o) => o.a === entry);
+      if (l === said[0]) { line(`M${C} ${actor + 28} V${V - 12}`, l.style, `${entry.name} -> Internet gateway`); label(C + 8, cloud + 28, [...new Set(said.map((o) => o.label).filter(Boolean))].join(', '), l.style); }
+      if (lanes.includes(l)) {
+        const d = l.side, x = rail[d > 0 ? 1 : 0], lane = x + 16 * d, a = V + 52, b = l.b.cy - 12;
+        line(`M${C + 12 * d} ${V + 44} V${a} H${lane - 8 * d} Q${lane} ${a} ${lane} ${a + 8} V${b - 8} Q${lane} ${b} ${lane - 8 * d} ${b} H${x + 4 * d}`, l.style, `Internet gateway -> ${l.b.lines[0]}`);
+        continue;
+      }
       line(`M${C} ${V + 44} V${rows[0].s.cy - rows[0].s.half - 4}`, l.style, `Internet gateway -> ${l.b.lines[0]}`);
       continue;
     }
@@ -189,7 +202,7 @@ export function svg(doc, iconOf, mainColor, { traffic = false } = {}) {
     }
     if (!lanes.includes(l)) { const [a, b] = [l.a.cy + l.a.half + 4, l.b.cy - l.b.half - 4]; line(`M${C} ${a} V${b}`, l.style, goes(l)); label(C + 8, up((a + b) / 2, 4), l.label, l.style); continue; }
     // One that goes past the service between runs beside the names.
-    const right = lanes[0] === l, d = right ? 1 : -1, x = rail[right ? 1 : 0], lane = x + 16 * d, down = l.b.cy > l.a.cy ? 1 : -1, [a, b] = [l.a.cy + 12 * down, l.b.cy - 12 * down];
+    const right = l.side > 0, d = l.side, x = rail[right ? 1 : 0], lane = x + 16 * d, down = l.b.cy > l.a.cy ? 1 : -1, [a, b] = [l.a.cy + 12 * down, l.b.cy - 12 * down];
     line(`M${x + 4 * d} ${a} H${lane - 8 * d} Q${lane} ${a} ${lane} ${a + 8 * down} V${b - 8 * down} Q${lane} ${b} ${lane - 8 * d} ${b} H${x + 4 * d}`, l.style, goes(l));
     const words = l.label.split(' '); // a word to a line: the space beside the names is narrow
     words.forEach((v, k) => label(lane + 8 * d, l.a.cy + 28 + 14 * k - (down < 0 ? 40 + 14 * words.length : 0), v, l.style, right ? 'from' : 'to'));

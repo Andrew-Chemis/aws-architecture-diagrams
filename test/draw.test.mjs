@@ -228,3 +228,38 @@ test('the name of a service from its icon file', () => {
   assert.ok(saysService(['Orders rule', 'on EventBridge'], serviceOf('Res_Amazon-EventBridge_Rule_48')));
   assert.ok(!saysService(['Orders'], serviceOf('Arch_AWS-Lambda_48')));
 });
+
+test('on a map a service is a tile with its name beside the icon; people and icons in zones side by side are not', () => {
+  const { seen, src, stderr } = draw(example);
+  assert.equal(stderr, '');
+  const card = (name) => { const y = src.match(new RegExp(`<text[^>]* x="(\\d+)" y="([\\d.]+)"[^>]*>${name}<`)); return [...src.matchAll(/<rect class="card"[^>]* x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].some((m) => +y[1] > +m[1] && +y[1] < +m[1] + +m[3] && +y[2] > +m[2] && +y[2] < +m[2] + +m[4]); };
+  for (const name of ['CreateOrder', 'ShipOrder', 'Orders', 'orders-api']) assert.ok(card(name), name);
+  assert.ok(!card('Customers'));
+  // What a line reaches is the edge of the tile, 4px off, so no line starts under a caption.
+  assert.ok(seen.edges.length);
+  const zones = draw('z1 az "Zone 1" {\n  a lambda "A" @1,1\n}\nz2 az "Zone 2" {\n  b lambda "B" @2,1\n}\na -> b');
+  assert.equal(zones.stderr, '');
+  assert.doesNotMatch(zones.src, /class="card"/);
+});
+
+test('a line leaves a thing straight before it turns', () => {
+  for (const [x, y] of [[2, 2], [3, 3], [1, 3], [2, 1]]) {
+    const { src, stderr } = draw(`u users "Users" "a browser, an app" @0,1-2\na lambda "A" @1,1\nb lambda "B" @1,2\nc lambda "C" @${x},${y + 1}\nu -> a "x"\nu -> b "y"\nu -> c "z"`);
+    assert.equal(stderr, '');
+    // From above or below people a line goes up or down first.
+    const icon = src.match(/<aws-icon name="Res_Users[^>]* y="(\d+)"/), top = +icon[1];
+    for (const [, x0, y0, way] of src.matchAll(/class="edge f0" from="u[^>]* d="M(\d+) (\d+) ([HV])/g)) if (+y0 < top || +y0 > top + 48) assert.equal(way, 'V', `${x0},${y0}`);
+  }
+});
+
+test('a service no line reaches is named, but not one in a part a line reaches', () => {
+  const said = (text) => draw(text).stdout.match(/no line reaches ([^:]+)/)?.[1];
+  assert.equal(said('a lambda "A" @1,1\nb lambda "B" @2,1\nc dynamodb "C" @3,1\na -> b'), 'c');
+  assert.equal(said('a lambda "A" @1,1\ng group "G" {\n  b lambda "B" @2,1\n  c dynamodb "C" @3,1\n}\na -> g'), undefined);
+});
+
+test('a list whose title names the service does not repeat it on each row', () => {
+  const list = (title) => draw(`l list "${title}" @1,1 {\n  a lambda "One" "GET /a"\n}`).src;
+  assert.match(list('Orders'), />Lambda · GET \/a</);
+  assert.match(list('Lambda functions'), />GET \/a</);
+});

@@ -22,6 +22,8 @@ const ACTORS = { user: 'Res_User_48_Light', developer: 'Res_User_48_Light', user
   nat: 'Res_Amazon-VPC_NAT-Gateway_48', igw: 'Res_Amazon-VPC_Internet-Gateway_48', endpoint: 'Res_Amazon-VPC_Endpoints_48', alb: 'Res_Elastic-Load-Balancing_Application-Load-Balancer_48', nlb: 'Res_Elastic-Load-Balancing_Network-Load-Balancer_48', rule: 'Res_Amazon-EventBridge_Rule_48',
   mwaa: 'Arch_Amazon-Managed-Workflows-for-Apache-Airflow_48', airflow: 'Arch_Amazon-Managed-Workflows-for-Apache-Airflow_48' };
 
+const OUTSIDE = new Set(['user', 'developer', 'users', 'client', 'internet', 'git', 'github']);
+
 // The names of zones and subnets take the colour of their box, darkened where it is too light to read.
 const TITLES = { az: '#007F80', public: '#56740D', private: '#007F80' };
 
@@ -82,6 +84,10 @@ export function read(text) {
   for (const l of doc.items.values()) if (l.kind === 'list') { l.rows = l.kids; l.kids = []; }
   for (const item of doc.items.values()) if (!item.parent) span(item);
   for (const l of doc.items.values()) for (const q of l.rows ?? []) q.cells = l.cells;
+  // A service is a tile: its icon with its name beside it, so the map stays low and a line ends at an edge. People and places outside AWS have no tile,
+  // and in a network with zones side by side an icon stands alone in each, as AWS draws them.
+  const zoned = [...doc.items.values()].filter((i) => i.kind === 'az').map((z) => z.parent ?? z);
+  for (const i of doc.items.values()) if (i.type === 'node' && !OUTSIDE.has(i.icon.toLowerCase()) && !zoned.some((z) => isIn(i, z))) { i.type = 'card'; i.tile = true; }
   const leaves = [...doc.items.values()].filter((i) => !i.box && i.cells && i.type !== 'row');
   // A group that lies over things in other boxes, such as a security group across two zones: an outline round them.
   for (const g of doc.items.values()) if (g.type === 'group' && !['public', 'private'].includes(g.kind) && !g.kids.length && g.cells && leaves.some((l) => l.cells.c1 >= g.cells.c1 && l.cells.c2 <= g.cells.c2 && l.cells.r1 >= g.cells.r1 && l.cells.r2 <= g.cells.r2 && l.parent !== g.parent)) g.over = true;
@@ -158,8 +164,9 @@ function place(doc, extra, widen = new Map()) {
     else { i.w = up(i.textW, 16); i.above = i.below = up((LINE * n) / 2); }
     if (i.beside) { i.w = 48; i.below = 24; }
     if (i.rows) { measure(i, doc.edges); continue; }
+    if (i.tile && i.cells.r1 === i.cells.r2) { i.w = up(i.textW + 60 + 28, 16); i.above = i.below = up(Math.max(32, (LINE * n + 16) / 2)); continue; }
     // A long card says what it is beside its icon, which keeps it low.
-    i.bar = i.type === 'card' && i.icon && i.cells.c1 < i.cells.c2 && i.cells.r1 === i.cells.r2 && n < 4;
+    i.bar = i.type === 'card' && !i.tile && i.icon && i.cells.c1 < i.cells.c2 && i.cells.r1 === i.cells.r2 && n < 4;
     if (i.bar) { i.w = up(i.textW + 60 + 40, 16); i.above = i.below = 32; continue; }
     if (i.type === 'card') { i.w += 32; i.above += i.icon ? 16 : 12; i.below += i.icon ? 14 : 12; i.above = up(i.above); i.below = up(i.below); }
   }
@@ -367,6 +374,8 @@ function slot(l, edge) {
   }
 }
 
+/** Whether the words of a card stand beside its icon. */
+const sideways = (l) => l.bar || (l.tile && l.cells.r1 === l.cells.r2);
 const iconBox = (n) => ({ x0: n.cx - 24, y0: n.cy - 24, x1: n.cx + 24, y1: n.cy + 24 });
 const textBox = (n) => (n.beside ? { x0: n.cx + n.nameX, y0: n.cy - 6, x1: n.cx + n.nameX + n.textW, y1: n.cy + 10 + LINE * (n.lines.length - 1) } : { x0: n.cx - n.textW / 2, y0: n.cy + 28, x1: n.cx + n.textW / 2, y1: n.cy + 44 + LINE * (n.lines.length - 1) });
 const cornered = (b) => (b.type === 'card' ? b.icon : GROUPS[b.kind][0]) && !b.over;
@@ -527,7 +536,7 @@ export function svg(doc, laid, iconOf, mainColor) {
     b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : b.two ? 14 : 21) + LINE * k, l, `${at.side === 'start' ? '' : ` text-anchor="${at.side}"`} fill="${k ? MUTED : ink}"`));
   }
   const tint = (hex) => `#${[1, 3, 5].map((k) => Math.round(255 - (255 - parseInt(hex.slice(k, k + 2), 16)) * 0.07).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.bar ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
+  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.bar ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.tile ? '#A5AFBC' : c.icon ? mainColor(iconOf(c)) : '#7D8998'));
   // A gateway on a border hides it.
   for (const n of leaves.filter((l) => l.beside)) out.push(`  <rect x="${n.cx - 28}" y="${n.cy - 20}" width="56" height="8" fill="#FFFFFF"/>`);
   for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${esc(`${e.from} -> ${e.to}`)}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a-f${doc.flows.indexOf(e.style)})"` : ''}/>`);
@@ -546,12 +555,12 @@ export function svg(doc, laid, iconOf, mainColor) {
       q.lines.slice(0, 2).forEach((t, k) => text(k ? 'sub from' : 'name from', qx + 40, q.cy + (two ? -2 : 4) + LINE * k, t));
     }
   }
-  for (const n of leaves.filter((l) => l.bar)) {
+  for (const n of leaves.filter(sideways)) {
     const x = n.rect.x0 + 12, y = n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
     out.push(`  <aws-icon name="${iconOf(n)}" x="${x}" y="${n.cy - 24}" size="48"${tie(n)}/>`);
-    n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from part', x + 60, y + LINE * k, l));
+    n.lines.forEach((l, k) => text(k ? 'sub from' : `name from${n.bar ? ' part' : ''}`, x + 60, y + LINE * k, l));
   }
-  for (const n of leaves.filter((l) => !l.rows && !l.bar)) {
+  for (const n of leaves.filter((l) => !l.rows && !sideways(l))) {
     if (n.beside) { n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', n.cx + n.nameX, n.cy + 5 + LINE * k, l)); }
     if (n.icon) out.push(`  <aws-icon name="${iconOf(n)}" x="${n.cx - 24}" y="${n.cy - 24}" size="48"${tie(n)}/>`);
     if (n.beside) continue;
@@ -567,6 +576,12 @@ export function svg(doc, laid, iconOf, mainColor) {
   return page({ ...doc, notes: [...red, ...doc.notes] }, { right, bottom, out,
     says: drawn.map((e) => `${e.a.lines[0] ?? e.from} to ${e.b.lines[0] ?? e.to}${e.lines.length ? ` (${e.lines.join(' ')})` : ''}`).join('; '),
     lines: legend(doc.flows, (f) => drawn.some((e) => e.style.id === f.id)) });
+}
+
+/** Tiles no line reaches, neither themselves nor a part they are in: a reader cannot tell what uses them. */
+export function idle(doc) {
+  const met = new Set(doc.edges.flatMap((e) => [e.from, e.to]).map((id) => doc.items.get(id)));
+  return [...doc.items.values()].filter((i) => i.tile && ![...met].some((m) => isIn(i, m)));
 }
 
 /** Icon names for the short words of a layout file, and the words that match nothing. */
@@ -618,6 +633,8 @@ async function main(args) {
     const end = [e.from, e.to].map((id) => doc.items.get(id)).find((i) => i.type === 'node' && /\b(writer|reader|replica|primary)\b/i.test(i.lines.join(' ')) && [...doc.items.values()].some((g) => g.over && g.cells.r1 === i.cells.r1 && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2));
     if (end) console.log(`line ${e.line}: does the source say this one uses "${end.lines[0]}"? If not, end the line at the outline round the cluster.`);
   }
+  const alone = idle(doc);
+  if (alone.length && doc.edges.length) console.log(`no line reaches ${alone.map((i) => i.id).join(', ')}: draw what uses it, or name it in a note and take it out`);
   if (laid.tight.length) console.log(`tight: ${laid.tight.map((e) => `the label of ${e.from} to ${e.to}`).join(', ')}`);
   await finish();
 }

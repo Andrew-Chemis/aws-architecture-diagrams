@@ -1,0 +1,51 @@
+// What must hold for any map of services: every fault seen in a picture of one is a property here. Icons are stand-ins.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { idle, lay, read, svg } from '../skills/aws-architecture-diagram/scripts/draw.mjs';
+import { lint, parse } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { eachOf, random } from './stand-ins.mjs';
+
+/** People, then services in columns, some in a part of the system, each reached from the column before it. */
+function map(seed) {
+  const next = random(seed), upTo = (n) => Math.floor(next() * n), pick = (...list) => list[upTo(list.length)];
+  const columns = Array.from({ length: 2 + upTo(4) }, () => 1 + upTo(3)), lines = [], things = [];
+  const says = () => pick('', '"GET /orders"', '"key: customerId" "sort: orderId"', '"a longer line of what it does" "2 vCPU" "4 GB"');
+  columns.forEach((n, c) => {
+    const own = Array.from({ length: n }, (_, r) => `s${c}_${r} ${pick('lambda', 's3', 'dynamodb', 'alb', 'nat')} "${pick('Orders', 'assets-<env>', 'UpdateSearchCluster', 'q')}" ${says()} @${c + 1},${r + 1}`);
+    things.push(...(next() < 0.3 ? [`g${c} group "Part ${c}" {`, ...own, '}'] : own));
+    for (let r = 0; r < n; r++) lines.push(`${c ? `s${c - 1}_${Math.min(r, columns[c - 1] - 1)}` : 'users'} -> s${c}_${r} ${pick('call', 'event')} ${pick('', '"HTTPS :443"', '"writes"')}`);
+  });
+  return `title "Map"\nflow call blue "Call"\nflow event purple dashed "Event"\nusers users "Customers" "in a browser" @0,1\naws cloud "AWS Cloud" {\n${things.join('\n')}\n}\n${lines.join('\n')}`;
+}
+const runs = Array.from({ length: 60 }, (_, seed) => {
+  const { doc, errors } = read(map(seed));
+  assert.deepEqual(errors, [], `seed ${seed}`);
+  const laid = lay(doc);
+  return { seed, doc, laid, src: svg(doc, laid, (i) => `Arch_${i.icon}_48`, () => '#ED7100') };
+});
+const each = eachOf(runs);
+
+test('every generated map has all its lines and passes the lint', () => each(({ laid, src, doc }) => {
+  assert.equal(laid.lost.length, 0);
+  assert.deepEqual(lint(parse(src)).problems, []);
+  assert.deepEqual(idle(doc), []);
+}));
+
+test('each service is a tile that holds its icon and all its words, and those in one column are equally wide', () => each(({ laid }) => {
+  const wide = new Map();
+  for (const t of laid.leaves) {
+    assert.equal(Boolean(t.tile), t.icon !== 'users');
+    if (!t.tile) continue;
+    assert.ok(t.rect.x0 + 72 + t.textW <= t.rect.x1 - 8 && t.rect.y1 - t.rect.y0 >= 15 * t.lines.length + 12, t.id);
+    assert.equal(wide.get(t.cells.c1) ?? t.rect.x1 - t.rect.x0, t.rect.x1 - t.rect.x0);
+    wide.set(t.cells.c1, t.rect.x1 - t.rect.x0);
+  }
+}));
+
+test('a line starts and ends 8px off a tile, going straight out from it', () => each(({ laid }) => {
+  for (const { a, b, pts } of laid.drawn) for (const [i, p, q] of [[a, pts[0], pts[1]], [b, pts.at(-1), pts.at(-2)]]) {
+    if (!i.tile) continue;
+    const { x0, y0, x1, y1 } = i.rect, side = [[p[0] === x0 - 8, q[0] < p[0]], [p[0] === x1 + 8, q[0] > p[0]], [p[1] === y0 - 8, q[1] < p[1]], [p[1] === y1 + 8, q[1] > p[1]]];
+    assert.ok(side.some(([at, out]) => at && out), `${a.id} to ${b.id}: ${pts}`);
+  }
+}));

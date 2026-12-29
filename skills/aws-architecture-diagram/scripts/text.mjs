@@ -22,7 +22,7 @@ export const legend = (flows, used) => flows.map((f, k) => ({ cls: `f${k}`, colo
 const BRIEF = { 'Simple-Storage-Service': 'S3', 'Simple-Queue-Service': 'SQS', 'Simple-Notification-Service': 'SNS', 'Simple-Email-Service': 'SES', 'Elastic-Container-Service': 'ECS', 'Elastic-Kubernetes-Service': 'EKS', 'Elastic-Container-Registry': 'ECR', 'Elastic-File-System': 'EFS', 'Elastic-Block-Store': 'EBS',
   'Managed-Streaming-for-Apache-Kafka': 'MSK', 'Managed-Workflows-for-Apache-Airflow': 'MWAA', 'Identity-and-Access-Management': 'IAM', 'Key-Management-Service': 'KMS' };
 const PARTS = { 'NAT-Gateway': 'NAT gateway', 'Internet-Gateway': 'Internet gateway', Endpoints: 'VPC endpoint', 'Application-Load-Balancer': 'Application Load Balancer', 'Network-Load-Balancer': 'Network Load Balancer' };
-const ALSO = { ECS: 'fargate', RDS: 'aurora', EKS: 'kubernetes', MWAA: 'airflow', MSK: 'kafka', 'NAT gateway': 'nat', 'Application Load Balancer': 'alb|loadbalancer', 'Network Load Balancer': 'nlb|loadbalancer', 'VPC endpoint': 'endpoint' };
+const ALSO = { ECS: 'fargate', RDS: 'aurora', EKS: 'kubernetes', MWAA: 'airflow', MSK: 'kafka', 'NAT gateway': 'natgateway', 'Application Load Balancer': 'loadbalancer', 'Network Load Balancer': 'loadbalancer', 'VPC endpoint': 'endpoint' };
 const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The AWS service an icon file stands for, as { full: 'Amazon S3', brief: 'S3' }; null for people, clients and other things outside AWS. */
@@ -35,12 +35,12 @@ export function serviceOf(icon) {
 }
 
 /** Whether these words already say which service it is. */
-export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief, ...(ALSO[brief]?.split('|') ?? [])].some((w) => flat(texts.join(' ')).includes(flat(w)));
+export const saysService = (texts, { brief }) => [brief.split(' ').length > 1 && /^[A-Z]\w+ [a-z]/.test(brief) ? brief.split(' ')[0] : brief.replace(/ Service$/, ''), ...(ALSO[brief]?.split('|') ?? [])].some((w) => flat(texts.join(' ')).includes(flat(w)));
 
-/** Names the service with a thing whose own name does not: under the name, in a list at the start of its one line, and on the way to a next step last. */
+/** Names the service with a thing whose own name does not: under the name, in a list at the start of its one line unless the list's own title says it, and on the way to a next step last. */
 export function nameService(item, icon, place) {
   const service = icon && serviceOf(icon);
-  if (!service || !item.lines?.length || saysService(item.lines, service)) return;
+  if (!service || !item.lines?.length || saysService(item.lines, service) || (place === 'row' && item.parent?.lines && saysService(item.parent.lines, service))) return;
   const [first, ...rest] = item.lines;
   item.lines = place === 'then' ? [...item.lines, `via ${service.brief}`] : place === 'row' ? [first, [service.brief, ...rest].join(' · ')] : [first, service.full, ...rest];
 }
