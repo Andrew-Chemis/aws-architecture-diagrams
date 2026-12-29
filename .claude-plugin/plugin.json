@@ -1,6 +1,6 @@
 {
   "name": "aws-architecture-diagrams",
-  "description": "Draw AWS architecture diagrams with the official AWS Architecture Icons, as a hand-placed SVG or as a Lede page.",
+  "description": "Draw AWS architecture diagrams with the official AWS Architecture Icons from CDK, CloudFormation, SAM or a description, as SVG, PNG or editable draw.io.",
   "author": {
     "name": "Andrew-Chemis"
   },

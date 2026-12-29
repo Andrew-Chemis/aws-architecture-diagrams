@@ -5,12 +5,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { standIn } from './stand-ins.mjs';
 
 const helper = new URL('../skills/aws-architecture-diagram/scripts/aws-icons.mjs', import.meta.url).pathname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aws-drawio-'));
 const icons = path.join(tmp, 'icons');
 fs.mkdirSync(icons);
-const standIn = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="${fill}"/></svg>`;
 for (const [name, fill] of [['Arch_AWS-Lambda_48', '#ED7100'], ['Arch_Amazon-DynamoDB_48', '#C925D1'], ['Region_32', '#00A4A6']])
   fs.writeFileSync(path.join(icons, `${name}.svg`), standIn(fill));
 
@@ -147,6 +147,10 @@ const faults = [
   ['ampersand', (s) => s.replace('>collector<', '>R&D<'), /a bare "&" is not valid/],
   ['script', (s) => s.replace('</svg>', '<script>1</script></svg>'), /no scripts/],
   ['handler', (s) => s.replace('role="img"', 'role="img" onload="x()"'), /no scripts, event handlers/],
+  ['handler after a quoted >', (s) => s.replace('</svg>', `<text style='>' onclick="x()" x="40" y="600">a</text></svg>`), /no scripts, event handlers/],
+  ['handler after a false from', (s) => s.replace('</svg>', `<rect data-a=' from="' onload="x()" data-b='"' x="4" y="4" width="4" height="4"/></svg>`), /no scripts, event handlers/],
+  ['transform after a false from', (s) => s.replace('</svg>', `<rect data-a=' from="' transform="rotate(5)" x="4" y="4" width="4" height="4"/></svg>`), /no transforms/],
+  ['handler hidden by a tag in a value', (s) => s.replace('</svg>', `<rect data='<text>' onload="x()" b='</text>'/></svg>`), /inside an attribute is not valid/],
   ['remote', (s) => s.replace('</svg>', '<a href="https://example.com"/></svg>'), /nothing may be fetched or linked/],
   ['remote-font', (s) => s.replace('.group {', '@import "https://example.com/a.css"; .group {'), /nothing may be fetched/],
   ['shape', (s) => s.replace('</svg>', '<polyline class="edge" points="0,0 8,8"/></svg>'), /other shapes are not checked/],
@@ -297,3 +301,12 @@ test('fetch unpacks AWS_ICONS_ZIP over an older copy, and a failed unzip leaves 
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+
+test('an attribute holding a ">" does not hide an icon from embed', () => {
+  const file = path.join(tmp, 'angle.src.svg'), built = path.join(tmp, 'angle.svg');
+  fs.writeFileSync(file, source.replace('<aws-icon name="Arch_AWS-Lambda_48"', '<aws-icon from="A > B" name="Arch_AWS-Lambda_48"'));
+  const r = cli('embed', file, built);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /3 icons embedded/);
+  assert.ok(!fs.readFileSync(built, 'utf8').includes('<aws-icon'));
+});

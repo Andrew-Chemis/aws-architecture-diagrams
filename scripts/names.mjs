@@ -2,7 +2,7 @@
 // Every icon name this repository uses, looked up in the local copy of AWS's package. AWS renames icons between releases, and a
 // name that is gone breaks a diagram on the next machine that downloads the set. Exits 1 with the names that no longer resolve.
 import fs from 'node:fs';
-import { load, search } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
+import { load, search, unalias } from '../skills/aws-architecture-diagram/scripts/aws-icons.mjs';
 import { NODES } from '../skills/aws-architecture-diagram/scripts/inventory.mjs';
 
 const root = new URL('../', import.meta.url), skill = 'skills/aws-architecture-diagram/';
@@ -10,7 +10,7 @@ const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const index = load(), gone = [];
 const files = Object.keys(index);
 
-const texts = [`${skill}SKILL.md`, `${skill}reference/complex.md`, ...fs.readdirSync(new URL('examples/', root)).filter((f) => f.endsWith('.src.svg')).map((f) => `examples/${f}`)];
+const texts = [`${skill}SKILL.md`, `${skill}reference/svg.md`, ...fs.readdirSync(new URL('examples/', root)).filter((f) => f.endsWith('.src.svg')).map((f) => `examples/${f}`)];
 let count = 0;
 const need = (ok, where, name) => { count++; if (!ok) gone.push(`${where}: ${name}`); };
 for (const file of texts)
@@ -23,8 +23,7 @@ for (const [alias, slug] of Object.entries(pack.aliases))
 for (const [kind, g] of Object.entries(pack.groups)) if (g.icon) need(Object.hasOwn(index, g.icon), `pack group ${kind}`, g.icon);
 
 for (const service of new Set(Object.values(NODES))) {
-  const short = service.replace(/^(AWS|Amazon) /, ''), slug = pack.aliases[short.toLowerCase()] ?? short;
-  need(search(index, slug).some((f) => /^(Arch|Res)_/.test(f)), 'inventory service', service);
+  need(search(index, unalias(service, pack.aliases)).some((f) => /^(Arch|Res)_/.test(f)), 'inventory service', service);
 }
 
 if (gone.length) { console.error(`no icon for:\n- ${gone.join('\n- ')}`); process.exit(1); }
