@@ -262,17 +262,15 @@ test('the name of a service from its icon file', () => {
   assert.ok(!saysService(['Orders'], serviceOf('Arch_AWS-Lambda_48')));
 });
 
-test('on a map a service is a tile with its name beside the icon; people and icons in zones side by side are not', () => {
-  const { seen, src, stderr } = draw(example);
+test('on a map a service is an icon with its name under it and no box, as AWS draws it', () => {
+  const { src, stderr } = draw(example);
   assert.equal(stderr, '');
-  const card = (name) => { const y = src.match(new RegExp(`<text[^>]* x="(\\d+)" y="([\\d.]+)"[^>]*>${name}<`)); return [...src.matchAll(/<rect class="card"[^>]* x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].some((m) => +y[1] > +m[1] && +y[1] < +m[1] + +m[3] && +y[2] > +m[2] && +y[2] < +m[2] + +m[4]); };
-  for (const name of ['CreateOrder', 'ShipOrder', 'Orders', 'orders-api']) assert.ok(card(name), name);
-  assert.ok(!card('Customers'));
-  // What a line reaches is the edge of the tile, 4px off, so no line starts under a caption.
-  assert.ok(seen.edges.length);
-  const zones = draw('z1 az "Zone 1" {\n  a lambda "A" @1,1\n}\nz2 az "Zone 2" {\n  b lambda "B" @2,1\n}\na -> b');
-  assert.equal(zones.stderr, '');
-  assert.doesNotMatch(zones.src, /class="card"/);
+  const at = (what) => { const m = src.match(what); assert.ok(m, String(what)); return m.slice(1).map(Number); };
+  const [ix, iy] = at(/<aws-icon name="Arch_Amazon-API-Gateway_48" x="([\d.]+)" y="([\d.]+)"/), [tx, ty] = at(/<text[^>]* x="([\d.]+)" y="([\d.]+)"[^>]*>orders-api</);
+  assert.equal(tx, ix + 24);
+  assert.ok(ty > iy + 48 && ty < iy + 72);
+  // The one card is the bus, which the file asks for.
+  assert.equal([...src.matchAll(/class="card"/g)].length, 1);
 });
 
 test('a line leaves a thing straight before it turns', () => {
@@ -303,7 +301,7 @@ test('a map too wide to read on a page says so', () => {
   assert.doesNotMatch(draw(row(3)).stdout, /px wide/);
 });
 
-test('a line down to the first tile of a box is straight, past the name of the box', () => {
+test('a line down to the first thing in a box is straight, past the name of the box', () => {
   const { src, stderr } = draw('c lambda "Caller" @1,1\nv vpc "A fairly long VPC name here" "10.0.0.0/16" {\n  p private "3 private subnets, one in each zone" "10.0.1.0/24" {\n    a lambda "svc" "2 tasks" @1,2\n    d dynamodb "db" @2,2\n  }\n}\nc -> a "invoke"\na -> d "TCP :5432"');
   assert.equal(stderr, '');
   for (const [, d] of src.matchAll(/class="edge f0" from[^>]* d="([^"]+)"/g)) assert.doesNotMatch(d, /Q/);

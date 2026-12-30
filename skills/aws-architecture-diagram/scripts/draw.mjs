@@ -85,10 +85,12 @@ export function read(text) {
   for (const l of doc.items.values()) if (l.kind === 'list') { l.rows = l.kids; l.kids = []; }
   for (const item of doc.items.values()) if (!item.parent) span(item);
   for (const l of doc.items.values()) for (const q of l.rows ?? []) q.cells = l.cells;
-  // A service is a tile: its icon with its name beside it, so the map stays low and a line ends at an edge. People and places outside AWS have no tile,
-  // and in a network with zones side by side an icon stands alone in each, as AWS draws them.
+  // A service is an icon with its name under it, as AWS draws it. Outside zones, one no line reaches is worth a note.
   const zoned = [...doc.items.values()].filter((i) => i.kind === 'az').map((z) => z.parent ?? z);
-  for (const i of doc.items.values()) if (i.type === 'node' && !/_Light$/.test(ACTORS[i.icon.toLowerCase()]) && !zoned.some((z) => isIn(i, z))) { i.type = 'card'; i.tile = true; }
+  for (const i of doc.items.values()) if (i.type === 'node' && !/_Light$/.test(ACTORS[i.icon.toLowerCase()]) && !zoned.some((z) => isIn(i, z))) {
+    i.service = true;
+    if (i.cells && (i.cells.c1 < i.cells.c2 || i.cells.r1 < i.cells.r2)) i.type = 'card'; // over several places it is a card, so lines run straight to it from each
+  }
   const leaves = [...doc.items.values()].filter((i) => !i.box && i.cells && i.type !== 'row');
   // A group that lies over things in other boxes, such as a security group across two zones: an outline round them.
   for (const g of doc.items.values()) if (g.type === 'group' && !['public', 'private'].includes(g.kind) && !g.kids.length && g.cells && leaves.some((l) => l.cells.c1 >= g.cells.c1 && l.cells.c2 <= g.cells.c2 && l.cells.r1 >= g.cells.r1 && l.cells.r2 <= g.cells.r2 && l.parent !== g.parent)) g.over = true;
@@ -156,7 +158,7 @@ function stacked(zones) {
 /** Whether a VPC with its zones side by side stands beside other services: there, zones one above the other let a request run straight. */
 const abreast = (doc) => [...doc.items.values()].some((v) => {
   const zones = v.kids?.filter((k) => k.kind === 'az' && k.cells) ?? [];
-  return v.kind === 'vpc' && zones.length > 1 && !stacked(zones).length && [...doc.items.values()].some((i) => i.tile && !isIn(i, v));
+  return v.kind === 'vpc' && zones.length > 1 && !stacked(zones).length && [...doc.items.values()].some((i) => i.service && !isIn(i, v));
 });
 
 /** Zones side by side are drawn equally wide, so a column with nothing in it, there to make one as wide as the other, is not needed and would push what is in it off centre. */
@@ -173,8 +175,8 @@ const text = (e) => (e.no ? BADGE : 0) + Math.max(0, ...e.lines.map((l) => wide(
 const BADGE = 20, NAME = 13, SUB = 11, LINE = 15, PAD = 16, ROW = 40;
 /** Where the picture starts, under the title. */
 const headroom = (doc) => 40 + (doc.title ? 32 : 0) + (doc.subtitle ? 24 : 0);
-/** One service on its own: an icon with its words, or a tile. */
-const single = (i) => i.type === 'node' || i.tile;
+/** One service on its own: an icon with its words. */
+const single = (i) => i.type === 'node';
 const isIn = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false; };
 
 const covers = (g, i) => isIn(i, g) || (g.over && i !== g && i.cells && g.cells.c1 <= i.cells.c1 && g.cells.c2 >= i.cells.c2 && g.cells.r1 <= i.cells.r1 && g.cells.r2 >= i.cells.r2);
@@ -183,16 +185,16 @@ const covers = (g, i) => isIn(i, g) || (g.over && i !== g && i.cells && g.cells.
 function place(doc, extra, widen = new Map()) {
   const items = [...doc.items.values()].filter((i) => i.type !== 'row'), boxes = items.filter((i) => i.box), leaves = items.filter((i) => !i.box);
   for (const i of leaves) {
-    i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : i.type === 'card' && !i.tile ? NAME + 2 : NAME, !k)));
+    i.textW = Math.max(0, ...i.lines.map((l, k) => wide(l, k ? SUB : i.type === 'card' ? NAME + 2 : NAME, !k)));
     const n = i.lines.length;
     i.textH = n ? 68 + LINE * (n - 1) : 48; // of icon and text together
     if (i.type === 'node' || i.icon) { i.w = up(Math.max(48, i.textW), 16); i.above = 24; i.below = 24 + (n ? 22 + LINE * (n - 1) + 2 : 0); }
     else { i.w = up(i.textW, 16); i.above = i.below = up((LINE * n) / 2); }
     if (i.beside) { i.w = 48; i.below = 24; }
     if (i.rows) { measure(i, doc.edges); continue; }
-    // A tile, and a long card, says what it is beside its icon, which keeps it low.
-    i.sideways = i.type === 'card' && i.icon && i.cells.r1 === i.cells.r2 && (i.tile || (i.cells.c1 < i.cells.c2 && n < 4));
-    if (i.sideways) { i.w = up(i.textW + 60 + (i.tile ? 28 : 40), 16); i.above = i.below = up(Math.max(32, (LINE * n + 16) / 2)); continue; }
+    // A long card says what it is beside its icon, which keeps it low.
+    i.sideways = i.type === 'card' && i.icon && i.cells.r1 === i.cells.r2 && i.cells.c1 < i.cells.c2 && n < 4;
+    if (i.sideways) { i.w = up(i.textW + 100, 16); i.above = i.below = up(Math.max(32, (LINE * n + 16) / 2)); continue; }
     if (i.type === 'card') { i.w += 32; i.above += i.icon ? 16 : 12; i.below += i.icon ? 14 : 12; i.above = up(i.above); i.below = up(i.below); }
   }
   // Lists in one row start level, and so do their first rows.
@@ -452,14 +454,15 @@ function ports(i, leaving, edge) {
 }
 
 const TRIES = 12;
-/** Places and draws the lines. A map with many crossings is also tried with things of one row in another order, and that is kept when it is clearly easier to follow. */
+/** Places and draws the lines. A map with many crossings, or with long ways round to avoid them, is also tried with things of one row in another order, and that is kept when it is clearly easier to follow. */
 export function lay(doc) {
   const first = settle(doc), was = crossings(first);
-  if (was < 2) return first;
+  const winds = first.drawn.reduce((n, e) => n + e.pts.length - 2, 0) > 2 * first.drawn.length;
+  if (was < 2 && !winds) return first;
   const cells = new Map([...doc.items.values()].map((i) => [i, i.cells]));
   if (!reorder(doc)) return first;
   const second = settle(doc);
-  if (!second.lost.length && second.tight.length <= first.tight.length && crossings(second) <= was * 0.7 && length(second) < length(first) * 1.05) return second;
+  if (!second.lost.length && second.tight.length <= first.tight.length && crossings(second) <= was * 0.7 && length(second) < length(first) * (was < 2 ? 0.8 : 1.05)) return second;
   for (const [i, c] of cells) i.cells = c;
   return settle(doc);
 }
@@ -522,7 +525,8 @@ function settle(doc) {
     if (!last.score || (k > 2 && last.score < 1)) break; // a short step in a line is worth a few tries only
     room = roomier(room, last);
   }
-  return best === last ? best : attempt(doc, best.room);
+  if (best === last && !best.tight.length) return best;
+  return attempt(doc, best.room, best.tight.length > 0);
 }
 
 /** The same extra space, and more where the labels of this try did not fit or a line had a short step: in the gap between columns and the gap between rows nearest to each. */
@@ -543,7 +547,7 @@ function roomier(room, { lost, tight, jogs, high, cols, rows, boxes }) {
   return more;
 }
 
-function attempt(doc, room) {
+function attempt(doc, room, cut = false) {
   for (const e of doc.edges) { // which end is over the other
     const [a, b] = [doc.items.get(e.from), doc.items.get(e.to)];
     e.down = a.cells.r2 < b.cells.r1 ? a.id : b.cells.r2 < a.cells.r1 ? b.id : null;
@@ -556,28 +560,41 @@ function attempt(doc, room) {
   const headed = boxes.filter((b) => b.head > PAD || (b.aisle && b.lines.length)), body = (i) => i.rect ?? iconBox(i);
   const holds = (e, b) => isIn(e.a, b) || isIn(e.b, b);
   // Lines pay to run through a group's title, which can move out of their way; where it can't, a second round keeps them off it.
-  let paths, titles, firm = headed.filter((b) => b.type === 'card' || b.over || cornered(b));
-  for (let round = 0; round < 2; round++) {
-  titles = headed.map((b) => titleBox(b));
-  paths = route({
+  // Then lines are kept off the places where a label found no clean spot.
+  let paths, titles, crowded = [], firm = headed.filter((b) => b.type === 'card' || b.over || cornered(b));
+  const draw = () => route({
     width: p.right + 40, height: p.bottom + 24, edges, borders: boxes.map((b) => b.rect),
     solid: (e) => [...things, ...firm.filter((b) => !b.aisle || (b !== e.a && b !== e.b)).map((b) => titleBox(b)), ...boxes.filter((b) => b === e.a || b === e.b || (b.type === 'card' && !holds(e, b))).map((b) => grow(b.rect, b === e.a || b === e.b ? 7 : 4))],
-    foreign: (e) => [...titles, ...boxes.filter((b) => b.type !== 'card' && !holds(e, b) && !meets(body(e.a), b.rect) && !meets(body(e.b), b.rect)).map((b) => b.rect)],
+    foreign: (e) => [...crowded.filter((c) => c.edge !== e).map((c) => c.box), ...titles, ...boxes.filter((b) => b.type !== 'card' && !holds(e, b) && !meets(body(e.a), b.rect) && !meets(body(e.b), b.rect)).map((b) => b.rect)],
   });
+  for (let round = 0; round < 2; round++) {
+    titles = headed.map((b) => titleBox(b));
+    paths = draw();
     const pieces = strips(paths.filter(Boolean));
     const stuck = headed.filter((b) => !firm.includes(b) && titleBox(b, [...pieces, ...things]).hidden);
     titles = headed.map((b) => titleBox(b));
     if (!stuck.length) break;
     if (!round) { for (const b of stuck) b.title = null; firm = [...firm, ...stuck]; }
   }
-  fork(edges, paths);
-  const lost = edges.filter((_, k) => !paths[k]);
-  const drawn = edges.map((e, k) => ({ ...e, pts: paths[k] })).filter((e) => e.pts);
-  const labelled = drawn.filter((e) => e.lines.length).map((e) => Object.assign(e, { w: text(e) + 2, h: Math.max(e.no ? 16 : 0, e.lines.length * 14 - 2) }));
-  const spots = placeLabels(labelled, {
-    busy: [...leaves.flatMap((l) => (l.type === 'card' ? [l.rect] : [iconBox(l), textBox(l)])), ...titles], lines: drawn.map((e) => e.pts), borders: boxes.map((b) => b.rect),
-  });
-  labelled.forEach((e, k) => { e.spot = spots[k]; });
+  const label = () => {
+    fork(edges, paths);
+    const drawn = edges.map((edge, k) => ({ ...edge, edge, pts: paths[k] })).filter((e) => e.pts);
+    const labelled = drawn.filter((e) => e.lines.length).map((e) => Object.assign(e, { w: text(e) + 2, h: Math.max(e.no ? 16 : 0, e.lines.length * 14 - 2) }));
+    const spots = placeLabels(labelled, {
+      busy: [...leaves.flatMap((l) => (l.type === 'card' ? [l.rect] : [iconBox(l), textBox(l)])), ...titles], lines: drawn.map((e) => e.pts), borders: boxes.map((b) => b.rect), cut,
+    });
+    labelled.forEach((e, k) => { e.spot = spots[k]; });
+    return { drawn, labelled, bad: labelled.filter((e) => e.spot.hits).length + 100 * (edges.length - drawn.length) };
+  };
+  let got = label();
+  if (got.bad && got.bad < 100) {
+    const kept = paths;
+    crowded = got.labelled.filter((e) => e.spot.hits).map((e) => ({ edge: e.edge, box: e.spot.box }));
+    paths = draw();
+    const next = label();
+    if (next.bad < got.bad) got = next; else paths = kept;
+  }
+  const { drawn, labelled } = got, lost = edges.filter((_, k) => !paths[k]);
   // What a list publishes and consumes stands right under it, at one height for all of them.
   for (const e of labelled.filter((q) => q.head && q.pts.length === 2 && q.pts[0][0] === q.pts[1][0])) {
     const l = e.a.rows ? e.a : e.b, x0 = e.pts[0][0] + 6, y0 = l.cy < e.pts[0][1] ? l.rect.y1 + 8 : l.rect.y0 - 8 - e.h;
@@ -656,7 +673,7 @@ export function svg(doc, laid, iconOf, mainColor) {
     const tx = at.side === 'middle' ? b.axisX : at.side === 'end' ? at.x1 - pad : at.x0 + pad;
     b.lines.forEach((l, k) => text(k ? 'group more' : 'group', tx, at.y0 + (at.low && !icon ? 13 : b.two ? 14 : 21) + LINE * k, l, `${at.side === 'start' ? '' : ` text-anchor="${at.side}"`} fill="${k ? MUTED : ink}"`));
   }
-  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.sideways && !c.tile ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.tile ? '#A5AFBC' : c.icon ? mainColor(iconOf(c)) : '#7D8998'));
+  for (const c of leaves.filter((l) => l.type === 'card')) rect(c.rect, 'card', c.sideways ? tint(mainColor(iconOf(c))) : '#FFFFFF', c.color ?? (c.icon ? mainColor(iconOf(c)) : '#7D8998'));
   // A gateway on a border hides it.
   for (const n of leaves.filter((l) => l.beside)) out.push(`  <rect x="${n.cx - 28}" y="${n.cy - 20}" width="56" height="8" fill="#FFFFFF"/>`);
   for (const e of drawn) out.push(`  <path class="edge f${doc.flows.indexOf(e.style)}" from="${esc(`${e.from} -> ${e.to}`)}" d="${pathOf(e.pts)}"${e.both ? ` marker-start="url(#a-f${doc.flows.indexOf(e.style)})"` : ''}/>`);
@@ -681,7 +698,7 @@ export function svg(doc, laid, iconOf, mainColor) {
   for (const n of leaves.filter((l) => l.sideways)) {
     const x = n.rect.x0 + 12, y = n.cy - ((n.lines.length - 1) * LINE) / 2 + 4;
     out.push(`  <aws-icon name="${iconOf(n)}" x="${x}" y="${n.cy - 24}" size="48"${tie(n)}/>`);
-    n.lines.forEach((l, k) => text(k ? 'sub from' : `name from${!n.tile ? ' part' : ''}`, x + 60, y + LINE * k, l));
+    n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from part', x + 60, y + LINE * k, l));
   }
   for (const n of leaves.filter((l) => !l.rows && !l.sideways)) {
     if (n.beside) { n.lines.forEach((l, k) => text(k ? 'sub from' : 'name from', n.cx + n.nameX, n.cy + 5 + LINE * k, l)); }
@@ -701,10 +718,10 @@ export function svg(doc, laid, iconOf, mainColor) {
     lines: legend(doc.flows, (f) => drawn.some((e) => e.style.id === f.id)) });
 }
 
-/** Tiles no line reaches, neither themselves nor a part they are in or an outline round them: a reader cannot tell what uses them. */
+/** Services no line reaches, neither themselves nor a part they are in or an outline round them: a reader cannot tell what uses them. */
 export function idle(doc) {
   const met = new Set(doc.edges.flatMap((e) => [e.from, e.to]).map((id) => doc.items.get(id)));
-  return [...doc.items.values()].filter((i) => i.tile && ![...met].some((m) => covers(m, i)));
+  return [...doc.items.values()].filter((i) => i.service && ![...met].some((m) => covers(m, i)));
 }
 
 /** Icon names for the short words of a layout file, and the words that match nothing. */
@@ -741,7 +758,7 @@ async function main(args) {
   for (const i of found.plain) {
     if (kind) errors.push(`line ${i.line}: no icon is called "${i.icon}"; look it up with aws-icons.mjs find`);
     else console.log(`line ${i.line}: no icon is called "${i.icon}", so it is a plain card; if AWS has one under another name, aws-icons.mjs find shows it`);
-    Object.assign(i, { type: 'card', kind: 'card', icon: null, tile: false });
+    Object.assign(i, { type: 'card', kind: 'card', icon: null, service: false });
   }
   if (errors.length) die(`${input}:\n- ${errors.join('\n- ')}`);
   for (const [i, name] of found.names) nameService(i, name, i.type === 'row' ? 'row' : kind === journey ? (i.kind ?? 'row') : undefined);

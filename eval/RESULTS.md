@@ -59,3 +59,6 @@ lines with different labels no longer share a stem, and a service without an ico
 Three more runs on the network firewall with those fixes drew every endpoint in its zone, in 48 seconds against 95. The same reviewers still put both
 pictures from Claude alone first: nothing joined the firewall to its endpoints, and two of the three paths did not end at the destination. The guide
 covers both now; no test has.
+
+Every picture in these rounds that has a box round each service came from an earlier look. A service is now an icon with its name under it,
+at the owner's request; no blind test has covered that look.
