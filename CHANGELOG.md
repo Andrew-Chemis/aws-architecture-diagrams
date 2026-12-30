@@ -1,5 +1,10 @@
 # Changelog
 
+## <small>0.1.8 (2026-12-30)</small>
+
+* feat: draw a service as an icon with its name under it ([d13f947](https://github.com/Andrew-Chemis/aws-architecture-diagrams/commit/d13f947))
+* docs: name the fourth round's repositories in the results ([d13f947](https://github.com/Andrew-Chemis/aws-architecture-diagrams/commit/d13f947))
+
 ## <small>0.1.7 (2026-12-29)</small>
 
 * docs(skill): a path across zones ends at its destination ([f6305c2](https://github.com/Andrew-Chemis/aws-architecture-diagrams/commit/f6305c2))
