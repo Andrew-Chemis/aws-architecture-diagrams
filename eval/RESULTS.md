@@ -42,7 +42,7 @@ The reviewers judged the pictures, not whether they match the code. For the imag
 pictures, one for each stack, so there they ranked eight, six of them the skill's. In the third round the average place was 2.8 without the skill and 3.1 with it, of five; in the fourth, on the changelogs repository, 2.5 and 3.3.
 The best picture was often the skill's, and its three runs varied more.
 
-The fourth round (the last two rows) was slower because the script refused layouts that it should have drawn: on crowded maps its own labels
+The fourth round (the changelogs demo and the image service) was slower because the script refused layouts that it should have drawn: on crowded maps its own labels
 ended up on lines or off the page, and Claude had to write them again. Since then all 150 crowded random maps pass, from 98, and the
 layout it refused first draws as written. No blind test has covered that fix.
 
