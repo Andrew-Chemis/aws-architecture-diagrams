@@ -52,11 +52,17 @@ export function route({ width, height, edges, solid, foreign, borders }) {
     const block = new Uint8Array(N), slow = new Uint8Array(N);
     for (const b of solid(e)) cells(b, (c) => { block[c] = 1; });
     for (const b of foreign(e)) cells(b, (c) => { slow[c] = 1; });
-    return { block, slow };
+    // A corner right at an end leaves no line to see there, so it stands a few steps off where that costs nothing.
+    const close = new Uint8Array(N);
+    for (const [k, ports] of e.ports.entries()) for (const p of ports) for (let i = 0; i < 3; i++) {
+      const x = p.x / STEP + DIRS[p.dir][0] * i, y = p.y / STEP + DIRS[p.dir][1] * i;
+      if (x >= 0 && y >= 0 && x < W && y < H) close[y * W + x] = (3 - i) * (k + 1); // twice at the arrow
+    }
+    return { block, slow, close };
   });
 
   const one = (k, used) => {
-    const { block, slow } = maps[k], [sources, targets] = edges[k].ports;
+    const { block, slow, close } = maps[k], [sources, targets] = edges[k].ports;
     const best = new Float64Array(N * 4).fill(Infinity), prev = new Int32Array(N * 4).fill(-1), heap = new Heap();
     const goal = new Map();
     for (const t of targets) goal.set((t.y / STEP) * W + t.x / STEP, t);
@@ -91,7 +97,7 @@ export function route({ width, height, edges, solid, foreign, borders }) {
         const turn = n !== d;
         if (turn && prev[s] < 0) continue; // it goes a step straight out first
         if (turn && (used.on[0][c] || used.on[1][c] || used.near[n & 1][c])) continue; // no corner on another line
-        const m = ny * W + nx, ng = g + cost(m, n) + (turn ? BEND : 0);
+        const m = ny * W + nx, ng = g + cost(m, n) + (turn ? BEND + close[c] : 0);
         if (ng < best[m * 4 + n]) { best[m * 4 + n] = ng; prev[m * 4 + n] = s; heap.push(ng + ahead(m), m * 4 + n); }
       }
     }
@@ -141,13 +147,14 @@ const corners = (pts) => pts.filter((p, i) => !i || i === pts.length - 1 || (pts
  * it with the line cut behind it (`mask`).
  * `busy` holds the boxes to stay off, `lines` every line's points, `borders` the group rectangles whose edges it may not sit on.
  */
-export function placeLabels(labels, { busy, lines, borders }) {
+export function placeLabels(labels, { busy, lines, borders, cut = false }) {
   const taken = [...busy];
   const pieces = strips(lines), others = new Map(labels.map((l) => [l, strips(lines.filter((o) => o !== l.pts))]));
-  const edgesOf = borders.flatMap(frame);
+  const edgesOf = borders.flatMap(frame), ends = lines.flatMap((l) => [l[0], l.at(-1)]).map(([x, y]) => ({ x0: x, y0: y, x1: x, y1: y }));
   const order = labels.map((l, i) => [l, i]).sort(([a], [b]) => reach(a.pts) - reach(b.pts));
   const out = [];
-  for (const [l, i] of order) {
+  // With `cut`, a label that finds no clean spot may cut a line that runs through it, but not a border a line that grazes it or the end of one.
+  const place = (l, over) => {
     let best = null;
     const total = reach(l.pts), before = l.pts.map((_, k) => reach(l.pts.slice(0, k + 1)));
     l.pts.slice(1).forEach((q, k) => {
@@ -155,18 +162,22 @@ export function placeLabels(labels, { busy, lines, borders }) {
       const room = hi - lo - size, mid = (lo + hi) / 2 - size / 2;
       for (let off = 0; off <= Math.max(0, room / 2); off += 4) for (const at of off ? [mid - off, mid + off] : [mid])
         for (const side of room > 24 ? [0, 1, 2] : [0, 1]) {
-          const on = side === 2, x0 = level ? at : on ? p[0] - l.w / 2 : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (on ? p[1] - l.h / 2 : side ? p[1] + 5 : p[1] - 5 - l.h) : at;
+          const on = side === 2, mask = on || over, x0 = level ? at : on ? p[0] - l.w / 2 : side ? p[0] - 6 - l.w : p[0] + 6, y0 = level ? (on ? p[1] - l.h / 2 : side ? p[1] + 5 : p[1] - 5 - l.h) : at;
           const b = { x0, y0, x1: x0 + l.w, y1: y0 + l.h };
-          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + (on ? others.get(l) : pieces).filter((t) => meets(b, t, on ? 7 : 2)).length * 5 + edgesOf.filter((t) => meets(b, t, on ? 5 : 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
+          const hits = taken.filter((t) => meets(b, t, 2)).length * 8 + (on ? others.get(l) : pieces).filter((t) => (over ? meets(b, t, 5) && !meets(b, t, -8) : meets(b, t, on ? 7 : 2))).length * 5 + (over ? ends.filter((t) => meets(b, t, 8)).length * 5 : 0) + edgesOf.filter((t) => meets(b, t, mask ? 5 : 1)).length * 4 + (b.x0 < 8 || b.y0 < 8 ? 9 : 0);
           // On a long line it stands near one end, not halfway between two things a page apart.
           const along = before[k] + Math.abs(level ? at + l.w / 2 - p[0] : at + l.h / 2 - p[1]), away = Math.max(0, Math.min(along, total - along) - 160);
           // Right beside another line, or against a box, it reads as belonging to that.
           const cost = away / 8 + (level ? 0 : 6) + hits * 100 + (others.get(l).filter((t) => meets(b, t, 10)).length + busy.filter((t) => meets(b, t, 8)).length) * 25 + edgesOf.filter((t) => meets(b, t, 5)).length * 10 + [0, 12, 60][side] + Math.min(off, 48) / 4 + (room < 0 ? -room * 2 : 0) + (1 - (hi - lo) / total) * 30;
-          if (!best || cost < best.cost) best = { cost, hits, box: b, mask: on, anchor: level || on ? 'middle' : side ? 'end' : 'start' };
+          if (!best || cost < best.cost) best = { cost, hits, box: b, mask, anchor: level || on ? 'middle' : side ? 'end' : 'start' };
         }
     });
-    out[i] = best;
-    taken.push(best.box);
+    return best;
+  };
+  for (const [l, i] of order) {
+    out[i] = place(l);
+    if (cut && out[i].hits) out[i] = place(l, true);
+    taken.push(out[i].box);
   }
   return out;
 }

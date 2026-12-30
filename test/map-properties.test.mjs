@@ -32,24 +32,35 @@ test('every generated map has all its lines and passes the lint', () => each(({ 
   assert.deepEqual(idle(doc), []);
 }));
 
-test('each service is a tile that holds its icon and all its words, and those in one column are equally wide', () => each(({ laid }) => {
-  const wide = new Map();
-  for (const t of laid.leaves) {
-    assert.equal(Boolean(t.tile), t.icon !== 'users');
-    if (!t.tile) continue;
-    assert.ok(t.rect.x0 + 72 + t.textW <= t.rect.x1 - 8 && t.rect.y1 - t.rect.y0 >= 15 * t.lines.length + 12, t.id);
-    assert.equal(wide.get(t.cells.c1) ?? t.rect.x1 - t.rect.x0, t.rect.x1 - t.rect.x0);
-    wide.set(t.cells.c1, t.rect.x1 - t.rect.x0);
+test('each service is an icon with all its words under it, in the middle of its column', () => each(({ laid }) => {
+  const middle = new Map();
+  for (const l of laid.leaves) {
+    assert.equal(l.type, 'node', l.id);
+    assert.equal(Boolean(l.service), l.icon !== 'users');
+    assert.equal(middle.get(l.cells.c1) ?? l.cx, l.cx);
+    middle.set(l.cells.c1, l.cx);
   }
 }));
 
-test('a line starts and ends 8px off a tile, going straight out from it', () => each(({ laid }) => {
+test('a line starts and ends 8px off an icon or under its last word, going straight out from it', () => each(({ laid }) => {
   for (const { a, b, pts } of laid.drawn) for (const [i, p, q] of [[a, pts[0], pts[1]], [b, pts.at(-1), pts.at(-2)]]) {
-    if (!i.tile) continue;
-    const { x0, y0, x1, y1 } = i.rect, side = [[p[0] === x0 - 8, q[0] < p[0]], [p[0] === x1 + 8, q[0] > p[0]], [p[1] === y0 - 8, q[1] < p[1]], [p[1] === y1 + 8, q[1] > p[1]]];
+    const side = [[p[0] === i.cx - 32, q[0] < p[0]], [p[0] === i.cx + 32, q[0] > p[0]], [p[1] === i.cy - 32, q[1] < p[1]], [p[1] >= i.cy - 24 + i.textH, q[1] > p[1]]];
     assert.ok(side.some(([at, out]) => at && out), `${a.id} to ${b.id}: ${pts}`);
   }
 }));
+
+test('where every place for a label has a line behind it, the label cuts that line, never a border or the end of a line', () => {
+  const lines = [[[100, 0], [100, 60]], [[68, 0], [68, 60]], [[132, 0], [132, 60]]], label = { w: 60, h: 12, pts: lines[0] };
+  assert.ok(placeLabels([label], { busy: [], lines, borders: [] })[0].hits);
+  const [spot] = placeLabels([label], { busy: [], lines, borders: [], cut: true });
+  assert.deepEqual([spot.hits, spot.mask], [0, true]);
+});
+
+test('a line turns well before the thing it reaches, so its end can be seen', () => {
+  const { doc, errors } = read('a alb "A" @1,2\nb lambda "B" "one" "two" @2,1\nc lambda "C" @2,2\nd nat "D" @1,1\na -> c "x"\nb -> d "y"\na -> b "z"');
+  assert.deepEqual(errors, []);
+  for (const { from, to, pts } of lay(doc).drawn) { const [p, q] = pts.slice(-2); assert.ok(Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) >= 16, `${from} to ${to}: ${pts}`); }
+});
 
 test('the number of a step stands in a circle right before the words of its line, and on a line without words alone', () => {
   const { doc, errors } = read('flow a blue "A"\nx lambda "X" @1,1\ny lambda "Y" @2,1\nz s3 "Z" @2,2\nx -> y a 1 "GET /orders" "twice"\nx -> z a B');
@@ -112,7 +123,7 @@ test('a crowded map stays compact: only the gaps round a label without room grow
   // The database is reached by six lines through one gap; the row of services far from it keeps its usual gaps.
   const far = [1, 2, 3, 4].map((c) => `f${c} lambda "F${c}" @${c},6`), near = [1, 2, 3, 4].map((c) => `n${c} lambda "N${c}" @${c},1`), stores = [1, 2, 3, 4].map((c) => `d${c} dynamodb "D${c}" @${c},2`);
   const lines = [1, 2, 3, 4].flatMap((a) => [1, 2, 3, 4].map((b) => `n${a} -> d${b} "read" "and write"`));
-  const rows = (list) => { const { doc, errors } = read([...near, ...stores, ...far, ...list].join('\n')); assert.deepEqual(errors, []); const laid = lay(doc), y = (id) => doc.items.get(id).rect.y0; return { room: laid.room, grew: y('d1') - y('n1') }; };
+  const rows = (list) => { const { doc, errors } = read([...near, ...stores, ...far, ...list].join('\n')); assert.deepEqual(errors, []); const laid = lay(doc), y = (id) => doc.items.get(id).cy; return { room: laid.room, grew: y('d1') - y('n1') }; };
   const packed = rows(lines), calm = rows(['n1 -> d1 "read"']);
   assert.ok(packed.grew > calm.grew, `${packed.grew} ${calm.grew}`);
   assert.ok(![...packed.room.keys()].includes('r2'), [...packed.room].join(' '));
@@ -120,7 +131,7 @@ test('a crowded map stays compact: only the gaps round a label without room grow
 
 test('things in one row change places where that takes most crossings away, and stay in their row and box', () => {
   const ids = [1, 2, 3, 4], text = `aws cloud "AWS Cloud" {\n${ids.map((c) => `a${c} lambda "A${c}" @${c},1`).join('\n')}\nv vpc "VPC" {\n${ids.map((c) => `b${c} dynamodb "B${c}" @${c},2`).join('\n')}\n}\n}\n${ids.map((c) => `a${c} -> b${5 - c}`).join('\n')}`;
-  const { doc } = read(text), laid = lay(doc), x = (id) => doc.items.get(id).rect.x0;
+  const { doc } = read(text), laid = lay(doc), x = (id) => doc.items.get(id).cx;
   for (const c of ids) assert.equal(x(`a${c}`), x(`b${5 - c}`), `a${c}`);
   for (const c of ids) { assert.equal(doc.items.get(`a${c}`).cells.r1, 1); assert.equal(doc.items.get(`b${c}`).parent.id, 'v'); assert.equal(doc.items.get(`b${c}`).cells.r1, 2); }
   assert.ok(laid.drawn.every((e) => e.pts.length === 2));
@@ -165,9 +176,9 @@ test('zones one above the other are bands of one length, and a request runs stra
   }
 });
 
-test('a service with parts in it has a light fill of its own colour, and its parts are white', () => {
+test('a service with parts in it has a light fill of its own colour, and its parts have none', () => {
   const { doc } = read('p card:codepipeline "Pipeline" {\n  a codebuild "Build" @1,1\n  b codedeploy "Deploy" @2,1\n}\na -> b'), src = svg(doc, lay(doc), (i) => `Arch_${i.icon}_48`, () => '#C925D1');
-  assert.deepEqual([...src.matchAll(/class="card"[^>]* fill="(#\w+)"/g)].map((m) => m[1]), ['#FBF0FC', '#FFFFFF', '#FFFFFF']);
+  assert.deepEqual([...src.matchAll(/class="card"[^>]* fill="(#\w+)"/g)].map((m) => m[1]), ['#FBF0FC']);
 });
 
 test('where lines are packed a label stands on its own line, with the line cut behind it', () => {
